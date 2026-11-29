@@ -18,7 +18,11 @@ def prepare_database(data_dir: Path) -> None:
               "user": "DB_USER", "password": "DB_PASSWORD"}
     connection_string = make_conninfo(**{field: os.environ[name] for field, name in fields.items()})
     with psycopg.connect(connection_string) as connection:
-        populated = connection.execute("SELECT EXISTS (SELECT 1 FROM servidor)").fetchone()[0]
+        # Rejeita o esquema anterior mesmo quando ele já contém registros.
+        try:
+            populated = connection.execute("SELECT EXISTS (SELECT competencia FROM servidor)").fetchone()[0]
+        except psycopg.errors.UndefinedColumn:
+            raise ValueError("o banco usa o esquema anterior; inicie com o volume postgres_competencias e os arquivos brutos") from None
     # O volume pode ter uma carga anterior, mesmo que os arquivos brutos não estejam mais aqui.
     if populated:
         print("Banco já preenchido; mantendo os dados.", flush=True)

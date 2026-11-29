@@ -6,6 +6,8 @@ import sys
 import unittest
 from unittest.mock import patch
 
+from psycopg.errors import UndefinedColumn
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from bootstrap import prepare_database
 
@@ -37,6 +39,13 @@ class BootstrapTests(unittest.TestCase):
     def test_existing_database_does_not_need_raw_files(self):
         self.database.execute.return_value.fetchone.return_value = (True,)
         prepare_database(Path('/pasta-inexistente'))
+        self.prepare.assert_not_called()
+        self.load.assert_not_called()
+
+    def test_old_schema_is_reported_before_import(self):
+        self.database.execute.side_effect = UndefinedColumn('competencia')
+        with self.assertRaisesRegex(ValueError, 'volume postgres_competencias'):
+            prepare_database(Path('/dados'))
         self.prepare.assert_not_called()
         self.load.assert_not_called()
 

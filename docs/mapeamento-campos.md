@@ -31,4 +31,11 @@ Este documento define a correspondência dos campos `nome`, `cargo`, `uf` e `org
 - **Aposentados:** usar o campo `Nome do órgão`, que identifica o órgão ao qual o aposentado está vinculado.
 - **Carreiras/Cargos:** usar o campo `Denominação do Órgão de atuação`, que identifica o órgão ao qual o servidor ou empregado está vinculado.
 
-Campos como CPF, matrícula, remuneração e demais informações presentes nas fontes não fazem parte deste mapeamento.
+### Situação, competência e valor líquido
+
+- **Carreiras/Cargos:** vínculo ativo na competência. O campo `Valor da Remuneração` representa o rendimento líquido conforme o dicionário da fonte.
+- **Aposentados:** aposentado na competência, com `Tipo de Aposentadoria` e `Valor do Rendimento Líquido` quando informados.
+- **Competência:** mês e ano do arquivo de origem. A situação descreve o registro naquele mês.
+- **Valor:** decimal com duas casas. Ausência permanece nula, inclusive quando o valor da fonte não puder ser interpretado.
+
+Cada linha válida mantém sua origem e competência. Nomes iguais, inclusive no mesmo arquivo, podem corresponder a vínculos distintos. CPF e matrícula ficam fora do modelo consultável.

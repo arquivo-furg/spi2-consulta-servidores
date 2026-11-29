@@ -41,9 +41,18 @@ combinados e, nesse caso, o resultado precisa atender a todos eles.
 | `limit` | Limite da busca por similaridade | Inteiro de 1 a 100; padrão 100; exige `similar` |
 | `page` | Página solicitada | Inteiro positivo; padrão 1 quando `page_size` é informado |
 | `page_size` | Quantidade de registros por página | Inteiro de 1 a 100; padrão 100 quando `page` é informado |
+| `situacao` | Situação no registro mensal | `ativo` ou `aposentado` |
+| `competencia_de` | Primeiro mês do período | `AAAA-MM`, inclusive. Pode ser informado isoladamente |
+| `competencia_ate` | Último mês do período | `AAAA-MM`, inclusive. Pode ser informado isoladamente |
 
-Informe ao menos um dos filtros `nome`, `cargo`, `uf`, `orgao` ou `similar`.
-A paginação é ativada quando `page` ou `page_size` está presente.
+Informe pelo menos um filtro de busca. Os filtros de situação e competência
+ativam a paginação mesmo quando `page` e `page_size` não forem informados.
+Cada resultado é um registro de uma competência mensal. Use paginação para buscar conjuntos amplos, como uma UF inteira.
+
+Os resultados incluem `situacao` (`ativo` ou `aposentado` na competência),
+`competencia` (`AAAA-MM`), `valor_liquido` (texto decimal com duas casas ou `null`)
+e `tipo_aposentadoria` (texto da fonte ou `null`). Para ativos, `valor_liquido`
+corresponde ao Valor da Remuneração. Para aposentados, corresponde ao Valor do Rendimento Líquido.
 
 ### Busca por nome exato
 
@@ -62,7 +71,11 @@ curl --get http://localhost:8000/api/servidores \
       "nome": "Nome do servidor",
       "cargo": "Cargo",
       "uf": "RS",
-      "orgao": "Orgao"
+      "orgao": "Orgao",
+      "situacao": "ativo",
+      "competencia": "2026-07",
+      "valor_liquido": "1234.56",
+      "tipo_aposentadoria": null
     }
   ]
 }
@@ -101,7 +114,11 @@ Uma resposta paginada inclui os totais da consulta:
       "nome": "Nome do servidor",
       "cargo": "Cargo",
       "uf": "RS",
-      "orgao": "Orgao"
+      "orgao": "Orgao",
+      "situacao": "ativo",
+      "competencia": "2026-07",
+      "valor_liquido": "1234.56",
+      "tipo_aposentadoria": null
     }
   ],
   "paginacao": {

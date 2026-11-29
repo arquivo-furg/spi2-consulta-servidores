@@ -4,13 +4,15 @@ from __future__ import annotations
 
 import argparse
 import csv
-import hashlib
 import json
 import re
 from pathlib import Path
 
 
-HEADERS = ("origem", "arquivo_origem", "linha_origem", "nome", "cargo", "orgao", "uf")
+HEADERS = (
+    "origem", "arquivo_origem", "linha_origem", "nome", "cargo", "orgao", "uf",
+    "competencia", "valor_liquido", "tipo_aposentadoria",
+)
 # Quantidade de colunas e posições de nome/cargo/órgão/UF nos arquivos de origem.
 # Aposentados não fornece UF; nenhuma sigla é inferida para preencher a lacuna.
 SOURCE_COLUMNS = {
@@ -23,18 +25,21 @@ def clean(value: str) -> str:
     return " ".join(value.strip("\x00 \t\r\n").split())
 
 
-def prepare_file(path: Path, origem: str, writer: csv.writer, seen: set[bytes] | None = None) -> dict[str, int]:
+def prepare_file(path: Path, origem: str, writer: csv.writer) -> dict[str, int]:
     expected, nome_col, cargo_col, orgao_col, uf_col = SOURCE_COLUMNS[origem]
+    match = re.search(r"_((?:0[1-9]|1[0-2]))(\d{4})$", path.stem)
+    if match is None:
+        raise ValueError(f"competencia ausente no nome do arquivo: {path.name}")
+    month, year = match.groups()
+    competencia = f"{year}-{month}-01"
     counts = {
         "registros_origem": 0,
         "estrutura_invalida": 0,
         "nulos_obrigatorios": 0,
         "uf_invalida": 0,
-        "duplicados": 0,
+        "valores_invalidos": 0,
         "tratados": 0,
     }
-    if seen is None:
-        seen = set()
 
     with path.open("r", encoding="latin-1", newline="") as source:
         for line_number, raw in enumerate(source, start=1):
@@ -61,17 +66,18 @@ def prepare_file(path: Path, origem: str, writer: csv.writer, seen: set[bytes] |
                 counts["uf_invalida"] += 1
                 continue
 
-            # Detecta repetidos pelos campos aproveitados, sem guardar a linha inteira.
-            # Ao reunir os meses, o mesmo registro não deve aparecer uma vez por mês.
-            fingerprint = hashlib.blake2b(
-                "\0".join((nome, cargo, orgao, uf)).encode("utf-8"), digest_size=16
-            ).digest()
-            if fingerprint in seen:
-                counts["duplicados"] += 1
-                continue
-            seen.add(fingerprint)
+            value = clean(row[expected - 1])
+            if re.fullmatch(r"-?(?:[0-9]+|[0-9]{1,3}(?:\.[0-9]{3})+)(?:,[0-9]{2})?", value):
+                value = value.replace(".", "").replace(",", ".")
+            else:
+                if value not in ("", "-"):
+                    counts["valores_invalidos"] += 1
+                value = ""
 
-            writer.writerow((origem, path.name, line_number, nome, cargo, orgao, uf))
+            # Preserve cada linha, inclusive homônimos e vínculos de meses diferentes.
+            retirement = clean(row[11]) if origem == "aposentados" else ""
+            writer.writerow((origem, path.name, line_number, nome, cargo, orgao, uf,
+                             competencia, value, retirement))
             counts["tratados"] += 1
 
     return counts
@@ -106,18 +112,17 @@ def main() -> None:
             raise ValueError("as duas fontes devem cobrir as mesmas competencias; mantenha também os arquivos vazios")
     except ValueError as error:
         parser.error(str(error))
-    months = sorted(sources["aposentados"], key=lambda month: month[2:] + month[:2])
+    months = sorted(sources["aposentados"], key=lambda month: month[2:] + month[:2], reverse=True)
 
     args.saida.parent.mkdir(parents=True, exist_ok=True)
     with args.saida.open("w", encoding="utf-8", newline="") as destination:
         writer = csv.writer(destination)
         writer.writerow(HEADERS)
-        seen: set[bytes] = set()
-        results = {
-            origem: {sources[origem][month].name: prepare_file(sources[origem][month], origem, writer, seen)
-                     for month in months}
-            for origem in sources
-        }
+        results = {origem: {} for origem in sources}
+        for month in months:
+            for origem, files in sources.items():
+                path = files[month]
+                results[origem][path.name] = prepare_file(path, origem, writer)
     print(json.dumps({"competencias": months, "arquivos": results}, ensure_ascii=False))
 
 

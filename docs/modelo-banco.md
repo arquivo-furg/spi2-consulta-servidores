@@ -2,9 +2,7 @@
 
 ## Escopo
 
-Este modelo organiza os campos `nome`, `cargo`, `orgao` e `uf` definidos no [mapeamento dos campos](./mapeamento-campos.md). A entidade `servidor` representa o registro de uma pessoa proveniente de qualquer um dos dois conjuntos analisados.
-
-Os identificadores internos existem somente para estabelecer os relacionamentos. Nenhum outro dado pessoal ou funcional das fontes faz parte deste modelo.
+Cada linha de `servidor` representa uma observação mensal de uma das fontes descritas no [mapeamento dos campos](./mapeamento-campos.md). O identificador interno aponta para o registro, enquanto arquivo e linha identificam a observação na fonte. A situação é derivada do conjunto de origem.
 
 ## Modelo conceitual
 
@@ -20,6 +18,12 @@ erDiagram
         bigint cargo_id FK
         bigint orgao_id FK
         string uf_sigla FK "opcional"
+        text origem
+        text arquivo_origem
+        bigint linha_origem
+        date competencia
+        numeric valor_liquido "opcional"
+        text tipo_aposentadoria "opcional"
     }
 
     CARGO {
@@ -48,6 +52,11 @@ erDiagram
 | `cargo_id` | Referência ao cargo | Obrigatório |
 | `orgao_id` | Referência ao órgão | Obrigatório |
 | `uf_sigla` | Referência à sigla da UF | Opcional |
+| `origem` | Conjunto Carreiras/Cargos ou Aposentados | Obrigatório |
+| `arquivo_origem`, `linha_origem` | Proveniência única da linha importada | Obrigatórios |
+| `competencia` | Mês e ano do arquivo | Obrigatório |
+| `valor_liquido` | Valor decimal conforme a fonte | Opcional |
+| `tipo_aposentadoria` | Classificação da fonte Aposentados | Opcional |
 
 ### `cargo`
 

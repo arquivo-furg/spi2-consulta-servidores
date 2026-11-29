@@ -19,5 +19,13 @@ CREATE TABLE servidor (
     nome TEXT NOT NULL,
     cargo_id BIGINT NOT NULL REFERENCES cargo (id),
     orgao_id BIGINT NOT NULL REFERENCES orgao (id),
-    uf_sigla VARCHAR(2) REFERENCES uf (sigla)
+    uf_sigla VARCHAR(2) REFERENCES uf (sigla),
+    origem TEXT NOT NULL CHECK (origem IN ('carreiras', 'aposentados')),
+    arquivo_origem TEXT NOT NULL,
+    linha_origem BIGINT NOT NULL CHECK (linha_origem > 0),
+    competencia DATE NOT NULL,
+    valor_liquido NUMERIC(18, 2),
+    tipo_aposentadoria TEXT,
+    CHECK (origem <> 'aposentados' OR uf_sigla IS NULL),
+    CHECK (origem <> 'carreiras' OR tipo_aposentadoria IS NULL)
 );

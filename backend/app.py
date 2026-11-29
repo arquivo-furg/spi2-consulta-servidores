@@ -1,5 +1,6 @@
 import os
 import re
+from datetime import date
 from functools import wraps
 from threading import BoundedSemaphore
 
@@ -22,7 +23,11 @@ ALLOWED_PARAMETERS = {
     "limit",
     "page",
     "page_size",
+    "situacao",
+    "competencia_de",
+    "competencia_ate",
 }
+SITUATION_SOURCES = {"ativo": "carreiras", "aposentado": "aposentados"}
 VALID_UFS = {
     "AC",
     "AL",
@@ -109,8 +114,14 @@ def internal_server_error(_error):
 
 def serialize_servers(servers):
     return [
-        {"id": id_, "nome": name, "cargo": role, "uf": state, "orgao": agency}
-        for id_, name, role, state, agency in servers
+        {
+            "id": id_, "nome": name, "cargo": role, "uf": state, "orgao": agency,
+            "situacao": "aposentado" if source == "aposentados" else "ativo",
+            "competencia": competence.isoformat()[:7],
+            "valor_liquido": format(amount, ".2f") if amount is not None else None,
+            "tipo_aposentadoria": retirement,
+        }
+        for id_, name, role, state, agency, source, competence, amount, retirement in servers
     ]
 
 
@@ -158,6 +169,15 @@ def parse_positive_integer(parameter, default, maximum=None):
         raise ValueError(f"parametro invalido: {parameter}")
 
     return value
+
+
+def parse_competence(parameter):
+    value = request.args.get(parameter)
+    if value is None:
+        return None
+    if re.fullmatch(r"[0-9]{4}-(0[1-9]|1[0-2])", value) is None or value.startswith("0000"):
+        raise ValueError(f"parametro invalido: {parameter} (use AAAA-MM)")
+    return date.fromisoformat(f"{value}-01")
 
 
 def no_results_message(name, role, state, agency, similar):
@@ -244,10 +264,19 @@ def search_servers():
             else None
         )
 
+        situation = request.args.get("situacao")
+        if situation is not None and situation not in SITUATION_SOURCES:
+            raise ValueError("parametro invalido: situacao")
+        start = parse_competence("competencia_de")
+        end = parse_competence("competencia_ate")
+        if start is not None and end is not None and start > end:
+            raise ValueError("a competencia inicial deve ser anterior ou igual a final")
+        monthly_filter = situation is not None or start is not None or end is not None
+
         if similar is None and "limit" in request.args:
             raise ValueError("parametro limit exige similar")
 
-        if all(
+        if not monthly_filter and all(
             value is None
             for value in (name, role, state, agency, similar)
         ):
@@ -259,7 +288,7 @@ def search_servers():
             else None
         )
 
-        pagination_requested = "page" in request.args or "page_size" in request.args
+        pagination_requested = monthly_filter or "page" in request.args or "page_size" in request.args
         if pagination_requested:
             page = parse_positive_integer("page", 1, maximum=2_147_483_647)
             page_size = parse_positive_integer("page_size", 100, maximum=100)
@@ -267,20 +296,28 @@ def search_servers():
         return error_response(str(error), 400)
 
     filters = (
-        ("servidor.nome", name),
-        ("cargo.descricao", role),
-        ("servidor.uf_sigla", state),
-        ("orgao.nome", agency),
+        ("servidor.nome = %s", name),
+        ("cargo.descricao = %s", role),
+        ("servidor.uf_sigla = %s", state),
+        ("orgao.nome = %s", agency),
+        ("servidor.origem = %s", SITUATION_SOURCES.get(situation)),
     )
     # As colunas são fixas do código; a entrada do usuário vai nos parâmetros
     # %s do psycopg, nunca interpolada no texto SQL.
     conditions = []
     values = []
 
-    for column, value in filters:
+    for condition, value in filters:
         if value is not None:
-            conditions.append(f"{column} = %s")
+            conditions.append(condition)
             values.append(value)
+
+    if start is not None:
+        conditions.append("servidor.competencia >= %s")
+        values.append(start)
+    if end is not None:
+        conditions.append("servidor.competencia <= %s")
+        values.append(end)
 
     wildcard_search = similar is not None and "%" in similar
     if similar is not None:
@@ -298,6 +335,8 @@ def search_servers():
     # O COUNT usa só os filtros; ORDER BY, LIMIT e OFFSET acrescentam parâmetros depois.
     where_values = tuple(values)
     order_clause = "servidor.id"
+    if start is not None or end is not None:
+        order_clause = "servidor.competencia DESC, servidor.id"
     limit_clause = ""
     offset_clause = ""
 
@@ -308,18 +347,26 @@ def search_servers():
 
     if pagination_requested:
         offset = (page - 1) * page_size
+        cargo_join = "JOIN cargo ON cargo.id = servidor.cargo_id" if role is not None else ""
+        orgao_join = "JOIN orgao ON orgao.id = servidor.orgao_id" if agency is not None else ""
+        # Basta contar até o limite que a similaridade pode retornar.
+        count_limit = "LIMIT %s" if similar_limit is not None else ""
+        count_values = (*where_values, similar_limit) if count_limit else where_values
 
         with get_connection() as connection:
             with connection.cursor() as cursor:
                 cursor.execute(
                     f"""
                     SELECT count(*)
-                    FROM servidor
-                    JOIN cargo ON cargo.id = servidor.cargo_id
-                    JOIN orgao ON orgao.id = servidor.orgao_id
-                    WHERE {where_clause}
+                    FROM (
+                        SELECT 1 FROM servidor
+                        {cargo_join}
+                        {orgao_join}
+                        WHERE {where_clause}
+                        {count_limit}
+                    ) AS encontrados
                     """,
-                    where_values,
+                    count_values,
                 )
                 total = cursor.fetchone()[0]
 
@@ -360,7 +407,11 @@ def search_servers():
                        servidor.nome,
                        cargo.descricao,
                        servidor.uf_sigla,
-                       orgao.nome
+                       orgao.nome,
+                       servidor.origem,
+                       servidor.competencia,
+                       servidor.valor_liquido,
+                       servidor.tipo_aposentadoria
                 FROM servidor
                 JOIN cargo ON cargo.id = servidor.cargo_id
                 JOIN orgao ON orgao.id = servidor.orgao_id
@@ -377,7 +428,7 @@ def search_servers():
 
     if not data:
         return error_response(
-            no_results_message(
+            "nenhum registro encontrado" if monthly_filter else no_results_message(
                 name,
                 role,
                 state,
