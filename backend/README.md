@@ -49,6 +49,9 @@ Informe pelo menos um filtro de busca. Os filtros de situação e competência
 ativam a paginação mesmo quando `page` e `page_size` não forem informados.
 Cada resultado é um registro de uma competência mensal. Use paginação para buscar conjuntos amplos, como uma UF inteira.
 
+Nome, cargo e órgão aceitam maiúsculas e minúsculas na busca exata. Digite os
+acentos da forma registrada na fonte. A resposta preserva a grafia original.
+
 Os resultados incluem `situacao` (`ativo` ou `aposentado` na competência),
 `competencia` (`AAAA-MM`), `valor_liquido` (texto decimal com duas casas ou `null`)
 e `tipo_aposentadoria` (texto da fonte ou `null`). Para ativos, `valor_liquido`

@@ -20,7 +20,9 @@ CREATE INDEX IF NOT EXISTS idx_servidor_orgao_id
 CREATE INDEX IF NOT EXISTS idx_servidor_uf_sigla
     ON servidor (uf_sigla);
 
-CREATE INDEX IF NOT EXISTS idx_servidor_nome_exato ON servidor (nome, id);
+CREATE INDEX IF NOT EXISTS idx_servidor_nome_exato_ci ON servidor (lower(nome), id);
+CREATE INDEX IF NOT EXISTS idx_cargo_descricao_exata_ci ON cargo (lower(descricao));
+CREATE INDEX IF NOT EXISTS idx_orgao_nome_exato_ci ON orgao (lower(nome));
 CREATE UNIQUE INDEX IF NOT EXISTS idx_servidor_linha_origem
     ON servidor (origem, arquivo_origem, linha_origem);
 CREATE INDEX IF NOT EXISTS idx_servidor_competencia_id ON servidor (competencia DESC, id);

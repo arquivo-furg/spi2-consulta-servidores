@@ -73,7 +73,9 @@ class SearchEndpointsTestCase(unittest.TestCase):
                 ],
             },
         )
-        self.assertEqual(cursor.execute.call_args.args[1], ("Ana Silva",))
+        statement, parameters = cursor.execute.call_args.args
+        self.assertIn('lower(servidor.nome) = lower(%s)', statement)
+        self.assertEqual(parameters, ("Ana Silva",))
 
     @patch("app.get_connection")
     def test_period_and_situation_filter_is_inclusive_and_paginated(self, mock_get_connection):
@@ -119,6 +121,9 @@ class SearchEndpointsTestCase(unittest.TestCase):
         )
 
         self.assertEqual(response.status_code, 200)
+        statement = cursor.execute.call_args.args[0]
+        self.assertIn('lower(cargo.descricao) = lower(%s)', statement)
+        self.assertIn('lower(orgao.nome) = lower(%s)', statement)
         self.assertEqual(
             cursor.execute.call_args.args[1],
             (

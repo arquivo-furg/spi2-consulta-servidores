@@ -295,11 +295,12 @@ def search_servers():
     except ValueError as error:
         return error_response(str(error), 400)
 
+    # Use a mesma regra do PostgreSQL para normalizar o texto digitado e o da fonte.
     filters = (
-        ("servidor.nome = %s", name),
-        ("cargo.descricao = %s", role),
+        ("lower(servidor.nome) = lower(%s)", name),
+        ("lower(cargo.descricao) = lower(%s)", role),
         ("servidor.uf_sigla = %s", state),
-        ("orgao.nome = %s", agency),
+        ("lower(orgao.nome) = lower(%s)", agency),
         ("servidor.origem = %s", SITUATION_SOURCES.get(situation)),
     )
     # As colunas são fixas do código; a entrada do usuário vai nos parâmetros
