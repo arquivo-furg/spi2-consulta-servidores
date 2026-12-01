@@ -35,7 +35,11 @@ function isServidor(payload: unknown): payload is Servidor {
     typeof candidate.nome === 'string' &&
     typeof candidate.cargo === 'string' &&
     (typeof candidate.uf === 'string' || candidate.uf === null) &&
-    typeof candidate.orgao === 'string'
+    typeof candidate.orgao === 'string' &&
+    (candidate.situacao === undefined || ['ativo', 'aposentado'].includes(candidate.situacao)) &&
+    (candidate.competencia === undefined || (typeof candidate.competencia === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(candidate.competencia))) &&
+    (candidate.valor_liquido == null || (typeof candidate.valor_liquido === 'string' && /^-?\d+\.\d{2}$/.test(candidate.valor_liquido))) &&
+    (candidate.tipo_aposentadoria == null || typeof candidate.tipo_aposentadoria === 'string')
   )
 }
 
@@ -98,6 +102,9 @@ async function buscarServidores(page: number, values?: SearchFormValues) {
       ['cargo', values.cargo],
       ['uf', values.uf],
       ['orgao', values.orgao],
+      ['situacao', values.situacao],
+      ['competencia_de', values.competenciaDe],
+      ['competencia_ate', values.competenciaAte],
     ]
 
     for (const [parameter, value] of exactFilters) {
@@ -199,7 +206,8 @@ function App() {
     setFiltros(values)
     setPaginaAtual(1)
 
-    if (!values.nome && !values.cargo && !values.uf && !values.orgao) {
+    if (!values.nome && !values.cargo && !values.uf && !values.orgao &&
+        !values.situacao && !values.competenciaDe && !values.competenciaAte) {
       setResultados([])
       setTotalPaginas(0)
       setTotalResultados(0)

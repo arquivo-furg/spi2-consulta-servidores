@@ -4,6 +4,10 @@ export interface Servidor {
   cargo: string
   uf: string | null
   orgao: string
+  situacao?: 'ativo' | 'aposentado'
+  competencia?: string
+  valor_liquido?: string | null
+  tipo_aposentadoria?: string | null
 }
 
 interface ResultsListProps {
@@ -18,8 +22,33 @@ interface ServidorDetailsProps {
   servidor: Servidor
 }
 
+function ServidorHeading({ servidor }: ServidorDetailsProps) {
+  const aposentado = servidor.situacao === 'aposentado'
+  const badgeColor = aposentado ? 'bg-blue-100 text-blue-900' : 'bg-green-100 text-green-900'
+
+  return (
+    <header className="flex items-start justify-between gap-3">
+      <h3 className="min-w-0 break-words text-lg font-semibold text-primary">
+        {servidor.nome}
+      </h3>
+      {servidor.situacao && (
+        <span className={`shrink-0 rounded-full px-3 py-1 text-xs font-semibold ${badgeColor}`}>
+          <span className="sr-only">Situação na competência: </span>
+          {aposentado ? 'Aposentado' : 'Ativo'}
+        </span>
+      )}
+    </header>
+  )
+}
+
 // UF nula é ausência na fonte, não um campo para completar com outra informação.
 function ServidorDetails({ servidor }: ServidorDetailsProps) {
+  const aposentado = servidor.situacao === 'aposentado'
+  const competencia = servidor.competencia?.split('-').reverse().join('/')
+  const valor = servidor.valor_liquido
+  const rendimento = valor == null ? 'Não informado' : new Intl.NumberFormat('pt-BR', {
+    style: 'currency', currency: 'BRL',
+  }).format(Number(valor))
   return (
     <dl className="mt-4 grid gap-4 border-t border-border pt-4 sm:grid-cols-3">
       <div>
@@ -46,6 +75,26 @@ function ServidorDetails({ servidor }: ServidorDetailsProps) {
           {servidor.orgao}
         </dd>
       </div>
+      {servidor.situacao && (
+        <>
+          <div>
+            <dt className="text-xs font-semibold uppercase tracking-wide text-body">Competência</dt>
+            <dd className="mt-1 text-[15px] text-body">{competencia}</dd>
+          </div>
+          <div>
+            <dt className="text-xs font-semibold uppercase tracking-wide text-body">
+              {aposentado ? 'Rendimento líquido' : 'Remuneração líquida'}
+            </dt>
+            <dd className="mt-1 text-[15px] text-body">{rendimento}</dd>
+          </div>
+          {servidor.tipo_aposentadoria && (
+            <div>
+              <dt className="text-xs font-semibold uppercase tracking-wide text-body">Tipo de aposentadoria</dt>
+              <dd className="mt-1 break-words text-[15px] text-body">{servidor.tipo_aposentadoria}</dd>
+            </div>
+          )}
+        </>
+      )}
     </dl>
   )
 }
@@ -123,9 +172,7 @@ function SingleResult({ servidor }: ServidorDetailsProps) {
         Resultado encontrado
       </h2>
       <article className="mt-5 rounded-panel border border-border bg-surface p-4 sm:p-6">
-        <h3 className="break-words text-lg font-semibold text-primary">
-          {servidor.nome}
-        </h3>
+        <ServidorHeading servidor={servidor} />
         <ServidorDetails servidor={servidor} />
       </article>
     </section>
@@ -176,9 +223,7 @@ export function ResultsList({
             key={resultado.id}
             className="rounded-panel border border-border bg-surface p-4 sm:p-6"
           >
-            <h3 className="break-words text-lg font-semibold text-primary">
-              {resultado.nome}
-            </h3>
+            <ServidorHeading servidor={resultado} />
             <ServidorDetails servidor={resultado} />
           </li>
         ))}
