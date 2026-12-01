@@ -145,6 +145,20 @@ class InterfaceTests(TestCase):
         self.app.update()
         self.assertIn('Órgão: ORGAO TESTE', self.app.details.get('1.0', 'end'))
 
+    def test_monthly_retirement_details_include_exact_amount(self):
+        retiree = {**ROW, 'situacao': 'aposentado', 'competencia': '2025-09',
+                   'valor_liquido': '1234.56', 'tipo_aposentadoria': 'VOLUNTARIA'}
+        self.app.fields['nome'].set(ROW['nome'])
+        with patch('app.search', return_value={**payload(total=1), 'dados': [retiree]}):
+            self.app.submit()
+            self.finish()
+        self.app.table.selection_set(self.app.table.get_children()[0])
+        self.app.update()
+        details = self.app.details.get('1.0', 'end')
+        for field in ('Situação na competência: Aposentado', 'Competência: 09/2025',
+                      'Rendimento líquido: R$ 1.234,56', 'Tipo de aposentadoria: VOLUNTARIA'):
+            self.assertIn(field, details)
+
     def test_pagination_keeps_original_filters(self):
         # Editar UF depois da busca não pode mudar a consulta ao clicar em Próxima.
         self.app.fields['uf'].set('RS')

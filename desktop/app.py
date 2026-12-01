@@ -1,18 +1,30 @@
 """Interface de consulta em Tkinter para Windows e Linux."""
 
 import argparse
+from decimal import Decimal
 from queue import Empty, Queue
 from threading import Thread
 import tkinter as tk
 from tkinter import font, ttk
 
-from client import ApiError, search
+from client import ApiError, SEARCH_FILTERS, search
 
 
 STATES = ('', 'AC', 'AL', 'AP', 'AM', 'BA', 'CE', 'DF', 'ES', 'GO', 'MA', 'MT',
           'MS', 'MG', 'PA', 'PB', 'PR', 'PE', 'PI', 'RJ', 'RN', 'RS', 'RO', 'RR',
           'SC', 'SP', 'SE', 'TO')
 BLUE, BACKGROUND, INK = '#0C326F', '#F7FAFC', '#464646'
+RESULT_LABELS = ('Nome', 'Cargo', 'UF', 'Órgão', 'Situação na competência',
+                 'Competência', 'Valor líquido', 'Tipo de aposentadoria')
+
+
+def result_values(row):
+    situation = {'ativo': 'Ativo', 'aposentado': 'Aposentado'}.get(row.get('situacao'), 'Não informada')
+    competence = '/'.join(reversed(row['competencia'].split('-'))) if row.get('competencia') else 'Não informada'
+    value = row.get('valor_liquido')
+    amount = 'Não informado' if value is None else f'R$ {Decimal(value):,.2f}'.translate(str.maketrans(',.', '.,'))
+    return (row['nome'], row['cargo'], row['uf'] or 'Não informada', row['orgao'],
+            situation, competence, amount, row.get('tipo_aposentadoria') or '')
 
 
 class ConsultaApp(tk.Tk):
@@ -25,7 +37,7 @@ class ConsultaApp(tk.Tk):
         self.columnconfigure(0, weight=1)
         self.rowconfigure(3, weight=1)
         self.api_url = tk.StringVar(value=api_url)
-        self.fields = {key: tk.StringVar(value='') for key in ('nome', 'cargo', 'uf', 'orgao')}
+        self.fields = {key: tk.StringVar(value='') for key in SEARCH_FILTERS if key != 'similar'}
         self.mode = tk.StringVar(value='Exata')
         self.limit = tk.StringVar(value='100')
         self.status = tk.StringVar(value='Preencha um ou mais filtros para começar.')
@@ -84,10 +96,13 @@ class ConsultaApp(tk.Tk):
         self._field(form, 'Cargo', self.fields['cargo'], 1, 0)
         self._field(form, 'UF (vazio: todas)', self.fields['uf'], 1, 1, STATES)
         self._field(form, 'Órgão', self.fields['orgao'], 1, 2)
+        self._field(form, 'Situação (vazio: todas)', self.fields['situacao'], 2, 0, ('', 'Ativo', 'Aposentado'))
+        self._field(form, 'Competência inicial (AAAA-MM)', self.fields['competencia_de'], 2, 1)
+        self._field(form, 'Competência final (AAAA-MM)', self.fields['competencia_ate'], 2, 2)
         ttk.Label(form, text='Na similaridade, % separa trechos do nome: %NOME%SOBRENOME%.').grid(
-            row=4, column=0, columnspan=3, sticky='w', pady=(7, 3))
+            row=6, column=0, columnspan=3, sticky='w', pady=(7, 3))
         actions = ttk.Frame(form)
-        actions.grid(row=5, column=0, columnspan=3, sticky='e', pady=(5, 0))
+        actions.grid(row=7, column=0, columnspan=3, sticky='e', pady=(5, 0))
         self.clear_button = ttk.Button(actions, text='Limpar filtros', command=self.clear)
         self.clear_button.pack(side='left', padx=(0, 8))
         self.search_button = ttk.Button(actions, text='Buscar servidores', style='Search.TButton', command=self.submit)
@@ -101,10 +116,11 @@ class ConsultaApp(tk.Tk):
         self.status_widget = ttk.Label(result, textvariable=self.status, wraplength=1020)
         self.status_widget.grid(row=1, column=0, sticky='ew', pady=(5, 8))
         self.bind('<Configure>', self._wrap_status)
-        columns = ('nome', 'cargo', 'uf', 'orgao')
+        columns = ('nome', 'cargo', 'uf', 'orgao', 'situacao', 'competencia', 'valor', 'tipo')
         self.table = ttk.Treeview(result, columns=columns, show='headings', selectmode='browse', height=5)
-        for key, title, width in zip(columns, ('Nome', 'Cargo', 'UF', 'Órgão'), (290, 260, 105, 310)):
-            self.table.heading(key, text=title)
+        self.table.configure(displaycolumns=('nome', 'situacao', 'competencia', 'valor', 'cargo', 'uf', 'orgao', 'tipo'))
+        for key, title, width in zip(columns, RESULT_LABELS, (240, 200, 85, 230, 185, 120, 140, 200)):
+            self.table.heading(key, text='Situação' if key == 'situacao' else title)
             self.table.column(key, width=width, minwidth=85 if key == 'uf' else 130, stretch=key != 'uf')
         self.table.grid(row=2, column=0, sticky='nsew')
         vertical = ttk.Scrollbar(result, orient='vertical', command=self.table.yview)
@@ -122,7 +138,7 @@ class ConsultaApp(tk.Tk):
         ttk.Label(footer, textvariable=self.page_label, anchor='center').grid(row=0, column=1, sticky='ew')
         self.next_button = ttk.Button(footer, text='Próxima', state='disabled', command=lambda: self.load_page(self.page + 1))
         self.next_button.grid(row=0, column=2)
-        self.details = tk.Text(footer, height=4, wrap='word', relief='flat', background=BACKGROUND,
+        self.details = tk.Text(footer, height=5, wrap='word', relief='flat', background=BACKGROUND,
                                foreground=INK, font='TkDefaultFont', state='disabled', takefocus=True)
         self.details.grid(row=1, column=0, columnspan=3, sticky='ew', pady=(8, 0))
         self._details('Selecione um resultado para ler os campos completos. O texto pode ser copiado.')
@@ -145,10 +161,11 @@ class ConsultaApp(tk.Tk):
         if self.loading:
             return
         filters = {key: value.get().strip() for key, value in self.fields.items()}
+        filters['situacao'] = filters['situacao'].lower()
         if self.mode.get() == 'Similaridade' and filters['nome']:
             filters['similar'] = filters.pop('nome')
             filters['limit'] = self.limit.get().strip() or '100'
-        if not any(filters.get(key) for key in ('nome', 'similar', 'cargo', 'uf', 'orgao')):
+        if not any(filters.get(key) for key in SEARCH_FILTERS):
             self._empty()
             self.status.set('Preencha pelo menos um filtro para buscar.')
             return
@@ -184,12 +201,14 @@ class ConsultaApp(tk.Tk):
             else:
                 self._empty()
                 for row in outcome['dados']:
-                    self.table.insert('', 'end', values=(row['nome'], row['cargo'], row['uf'] or 'Não informada', row['orgao']))
+                    self.table.insert('', 'end', values=result_values(row))
                 pagination = outcome['paginacao']
                 self.page, self.pages = pagination['pagina'], pagination['total_paginas']
                 total = pagination['total_registros']
+                if total == 1 and len(outcome['dados']) == 1:
+                    self.table.selection_set(self.table.get_children()[0])
                 self.status.set('Nenhum servidor encontrado. Revise os filtros.' if total == 0 else
-                                f'{total} servidor(es) encontrado(s). Selecione uma linha para ver os detalhes.')
+                                f'{total} registro(s) mensal(is). Selecione uma linha para ver os detalhes.')
                 self.page_label.set(f'Página {self.page} de {self.pages}' if total else 'Sem resultados')
             self._busy(False)
         self.poll_id = self.after(60, self._poll)
@@ -238,7 +257,11 @@ class ConsultaApp(tk.Tk):
         selected = self.table.selection()
         if selected:
             values = self.table.item(selected[0], 'values')
-            self._details('\n'.join(f'{label}: {value}' for label, value in zip(('Nome', 'Cargo', 'UF', 'Órgão'), values)))
+            labels = list(RESULT_LABELS)
+            labels[6] = {'Ativo': 'Remuneração líquida', 'Aposentado': 'Rendimento líquido'}.get(values[4], labels[6])
+            details = [f'{label}: {value}' if value else '' for label, value in zip(labels, values)]
+            lines = (details[0], '  ·  '.join(details[1:3]), details[3], '  ·  '.join(details[4:7]), details[7])
+            self._details('\n'.join(filter(None, lines)))
 
 
 def main():
