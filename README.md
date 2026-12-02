@@ -98,6 +98,47 @@ O cliente desktop é executado fora do Docker. Os pacotes Windows e Linux
 incluem seu próprio Python/Tkinter; para rodar ou compilar pelo código, siga
 [as instruções do desktop](desktop/README.md). A API e os dados continuam necessários.
 
+## Deploy (branch `deploy-marcos`): Render + Neon
+
+Nesta branch, a API e a interface ficam no [Render](https://render.com) e o
+PostgreSQL fica no [Neon](https://neon.com). Os dois serviços do Render estão
+descritos em [`render.yaml`](render.yaml): a API usa o `backend/Dockerfile` e
+a interface é publicada como site estático, encaminhando `/api/*` para a API.
+
+A API lê a conexão em `DATABASE_URL`, configurada só no painel do Render.
+Use a string **sem pooling** do Neon (endereço sem `-pooler`): o pooler recusa o
+`statement_timeout` que a API envia ao conectar. Quando `DATABASE_URL` está
+definida, o container não roda a carga de `db/bootstrap.py`; no Compose, nada muda.
+
+### Carga manual dos dados no Neon
+
+Assim como na entrega original, os dados são baixados e carregados
+manualmente, uma única vez, a partir de uma máquina local. O Render não baixa
+nem trata arquivos. A string de conexão fica em um arquivo local ignorado pelo
+Git (`.env.deploy`), nunca no repositório.
+
+```bash
+python db/baixar_dados.py
+python db/prepare_data.py --aposentados dados/aposentados --carreiras dados/carreiras --saida output/tratado.csv
+python db/recorte_deploy.py --entrada output/tratado.csv --saida output/recorte.csv
+psql "$DATABASE_URL" -f db/schema.sql
+python db/import_data.py --arquivo output/recorte.csv --database-url "$DATABASE_URL"
+```
+
+**Por que um recorte.** O plano gratuito do Neon permite 1 GB por projeto. A
+base completa (11 competências, cerca de 12 milhões de linhas) ocuparia em
+torno de 6 GB no PostgreSQL, pois uma competência de Carreiras/Cargos sozinha
+(1,09 milhão de linhas) ocupa cerca de 530 MB com os índices de busca. O recorte
+publicado tem 1.766.980 linhas (844 MB):
+
+- Carreiras/Cargos de 07/2026, a competência mais recente, para todas as UFs;
+- Carreiras/Cargos do RS em todas as competências (09/2025 a 07/2026), para
+  manter a consulta mês a mês;
+- Aposentados em todas as competências.
+
+Buscas por outras UFs retornam apenas 07/2026. Para outro recorte, use
+`--competencia-completa` e `--ufs-historico` em `db/recorte_deploy.py`.
+
 ## Documentação
 
 - [API e exemplos](backend/README.md)
