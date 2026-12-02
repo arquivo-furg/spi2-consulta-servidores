@@ -37,10 +37,13 @@ const estados = [
 
 export interface SearchFormValues {
   cargo: string
+  competenciaDe: string
+  competenciaAte: string
   limite: string
   modoNome: 'exata' | 'similar'
   nome: string
   orgao: string
+  situacao: string
   uf: string
 }
 
@@ -56,11 +59,14 @@ export function SearchForm({ isLoading, onSearch }: SearchFormProps) {
     const formData = new FormData(event.currentTarget)
     onSearch({
       cargo: String(formData.get('cargo') ?? ''),
+      competenciaDe: String(formData.get('competencia_de') ?? ''),
+      competenciaAte: String(formData.get('competencia_ate') ?? ''),
       limite: String(formData.get('limite') ?? ''),
       modoNome:
         formData.get('modoNome') === 'similar' ? 'similar' : 'exata',
       nome: String(formData.get('nome') ?? ''),
       orgao: String(formData.get('orgao') ?? ''),
+      situacao: String(formData.get('situacao') ?? ''),
       uf: String(formData.get('uf') ?? ''),
     })
   }
@@ -142,7 +148,26 @@ export function SearchForm({ isLoading, onSearch }: SearchFormProps) {
         />
       </label>
 
-      <div className="flex justify-end md:col-span-2">
+      <label className={labelClassName}>
+        Situação na competência
+        <select className={fieldClassName} name="situacao" defaultValue="">
+          <option value="">Todas</option>
+          <option value="ativo">Ativo</option>
+          <option value="aposentado">Aposentado</option>
+        </select>
+      </label>
+
+      <label className={labelClassName}>
+        Competência inicial
+        <input className={fieldClassName} name="competencia_de" type="month" pattern="[0-9]{4}-(0[1-9]|1[0-2])" placeholder="AAAA-MM" />
+      </label>
+
+      <label className={labelClassName}>
+        Competência final
+        <input className={fieldClassName} name="competencia_ate" type="month" pattern="[0-9]{4}-(0[1-9]|1[0-2])" placeholder="AAAA-MM" />
+      </label>
+
+      <div className="flex items-end justify-end">
         <button
           className="min-h-12 w-full rounded-pill bg-primary px-6 py-3 text-[15px] font-semibold text-white transition-colors hover:bg-primary-hover focus:outline-none focus:ring-2 focus:ring-link focus:ring-offset-2 disabled:cursor-wait disabled:bg-disabled sm:w-auto"
           disabled={isLoading}

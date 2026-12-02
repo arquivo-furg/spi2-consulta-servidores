@@ -1,9 +1,15 @@
 import unittest
+from datetime import date
+from decimal import Decimal
 from unittest.mock import MagicMock, patch
 
 from psycopg.errors import QueryCanceled
 
 from app import app
+
+
+def row(id_, name, role, state, agency):
+    return (id_, name, role, state, agency, 'carreiras', date(2026, 7, 1), Decimal('1234.56'), None)
 
 
 # Estes testes isolam a API com um cursor simulado; não acessam PostgreSQL real.
@@ -39,7 +45,7 @@ class SearchEndpointsTestCase(unittest.TestCase):
     def test_exact_search_returns_serialized_result(self, mock_get_connection):
         cursor = self.database_cursor(mock_get_connection)
         cursor.fetchall.return_value = [
-            (1, "Ana Silva", "Analista", "RS", "Ministerio da Gestao")
+            row(1, "Ana Silva", "Analista", "RS", "Ministerio da Gestao")
         ]
 
         response = self.client.get(
@@ -59,11 +65,41 @@ class SearchEndpointsTestCase(unittest.TestCase):
                         "cargo": "Analista",
                         "uf": "RS",
                         "orgao": "Ministerio da Gestao",
+                        "situacao": "ativo",
+                        "competencia": "2026-07",
+                        "valor_liquido": "1234.56",
+                        "tipo_aposentadoria": None,
                     }
                 ],
             },
         )
-        self.assertEqual(cursor.execute.call_args.args[1], ("Ana Silva",))
+        statement, parameters = cursor.execute.call_args.args
+        self.assertIn('lower(servidor.nome) = lower(%s)', statement)
+        self.assertEqual(parameters, ("Ana Silva",))
+
+    @patch("app.get_connection")
+    def test_period_and_situation_filter_is_inclusive_and_paginated(self, mock_get_connection):
+        cursor = self.database_cursor(mock_get_connection)
+        cursor.fetchone.return_value = (1,)
+        cursor.fetchall.return_value = [row(1, "Ana Silva", "Analista", "RS", "Orgao")]
+        response = self.client.get('/api/servidores', query_string={
+            'situacao': 'ativo', 'competencia_de': '2026-06', 'competencia_ate': '2026-07',
+        })
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()['paginacao']['total_registros'], 1)
+        query, parameters = cursor.execute.call_args_list[0].args
+        self.assertIn('servidor.competencia >= %s', query)
+        self.assertIn('servidor.competencia <= %s', query)
+        self.assertEqual(parameters, ('carreiras', date(2026, 6, 1), date(2026, 7, 1)))
+        self.assertIn('ORDER BY servidor.competencia DESC, servidor.id', cursor.execute.call_args.args[0])
+
+    @patch("app.get_connection")
+    def test_invalid_monthly_filters_do_not_query_database(self, mock_get_connection):
+        for filters in ({'situacao':'inativo'}, {'competencia_de':'2026-13'},
+                        {'competencia_de':'0000-01'}, {'competencia_de':'2026-07','competencia_ate':'2026-06'}):
+            with self.subTest(filters=filters):
+                self.assertEqual(self.client.get('/api/servidores', query_string=filters).status_code, 400)
+        mock_get_connection.assert_not_called()
 
     @patch("app.get_connection")
     def test_combined_search_sends_all_filters_to_database(
@@ -71,7 +107,7 @@ class SearchEndpointsTestCase(unittest.TestCase):
     ):
         cursor = self.database_cursor(mock_get_connection)
         cursor.fetchall.return_value = [
-            (2, "Bruno Souza", "Tecnico", "SP", "Ministerio da Fazenda")
+            row(2, "Bruno Souza", "Tecnico", "SP", "Ministerio da Fazenda")
         ]
 
         response = self.client.get(
@@ -85,6 +121,9 @@ class SearchEndpointsTestCase(unittest.TestCase):
         )
 
         self.assertEqual(response.status_code, 200)
+        statement = cursor.execute.call_args.args[0]
+        self.assertIn('lower(cargo.descricao) = lower(%s)', statement)
+        self.assertIn('lower(orgao.nome) = lower(%s)', statement)
         self.assertEqual(
             cursor.execute.call_args.args[1],
             (
@@ -101,8 +140,8 @@ class SearchEndpointsTestCase(unittest.TestCase):
         cursor = self.database_cursor(mock_get_connection)
         cursor.fetchone.return_value = (5,)
         cursor.fetchall.return_value = [
-            (3, "Ana Costa", "Analista", "RJ", "Ministerio da Gestao"),
-            (4, "Ana Lima", "Analista", "MG", "Ministerio da Gestao"),
+            row(3, "Ana Costa", "Analista", "RJ", "Ministerio da Gestao"),
+            row(4, "Ana Lima", "Analista", "MG", "Ministerio da Gestao"),
         ]
 
         response = self.client.get(
@@ -129,7 +168,7 @@ class SearchEndpointsTestCase(unittest.TestCase):
             },
         )
         self.assertEqual(cursor.execute.call_count, 2)
-        self.assertEqual(cursor.execute.call_args_list[0].args[1], ("Ana",))
+        self.assertEqual(cursor.execute.call_args_list[0].args[1], ("Ana", 10))
         self.assertEqual(
             cursor.execute.call_args_list[1].args[1],
             ("Ana", "Ana", 2, 2),
@@ -138,7 +177,7 @@ class SearchEndpointsTestCase(unittest.TestCase):
     @patch("app.get_connection")
     def test_similar_pattern_preserves_wildcards(self, mock_get_connection):
         cursor = self.database_cursor(mock_get_connection)
-        cursor.fetchall.return_value = [(1, "Ana Silva", "Analista", "RS", "Orgao")]
+        cursor.fetchall.return_value = [row(1, "Ana Silva", "Analista", "RS", "Orgao")]
 
         response = self.client.get(
             "/api/servidores", query_string={"similar": "%ANA%", "limit": "1"}
@@ -154,7 +193,7 @@ class SearchEndpointsTestCase(unittest.TestCase):
         # COUNT e SELECT precisam receber o mesmo padrão, senão o total diverge da lista.
         cursor = self.database_cursor(mock_get_connection)
         cursor.fetchone.return_value = (2,)
-        cursor.fetchall.return_value = [(2, "Ana Silva", "Analista", "SP", "Orgao")]
+        cursor.fetchall.return_value = [row(2, "Ana Silva", "Analista", "SP", "Orgao")]
 
         response = self.client.get("/api/servidores", query_string={
             "similar": "ANA%SILVA", "page": "2", "page_size": "1", "limit": "2"
@@ -164,7 +203,7 @@ class SearchEndpointsTestCase(unittest.TestCase):
         count_call, search_call = cursor.execute.call_args_list
         self.assertIn("servidor.nome ILIKE %s", count_call.args[0])
         self.assertIn("servidor.nome ILIKE %s", search_call.args[0])
-        self.assertEqual(count_call.args[1], ("ANA%SILVA",))
+        self.assertEqual(count_call.args[1][:1], ("ANA%SILVA",))
         self.assertEqual(search_call.args[1], ("ANA%SILVA", 1, 1))
 
     def test_similar_with_only_wildcards_is_rejected(self):

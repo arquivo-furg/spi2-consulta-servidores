@@ -12,7 +12,7 @@ import psycopg
 from psycopg.conninfo import make_conninfo
 
 
-HEADERS = ("origem", "arquivo_origem", "linha_origem", "nome", "cargo", "orgao", "uf")
+from prepare_data import HEADERS
 
 
 def database_connection_string(database_url: str | None) -> str:
@@ -41,7 +41,10 @@ def load_staging(cursor: psycopg.Cursor[tuple[object, ...]], path: Path) -> None
             nome TEXT NOT NULL,
             cargo TEXT NOT NULL,
             orgao TEXT NOT NULL,
-            uf VARCHAR(2)
+            uf VARCHAR(2),
+            competencia DATE NOT NULL,
+            valor_liquido NUMERIC(18, 2),
+            tipo_aposentadoria TEXT
         ) ON COMMIT DROP
         """
     )
@@ -53,7 +56,8 @@ def load_staging(cursor: psycopg.Cursor[tuple[object, ...]], path: Path) -> None
 
         # COPY envia linhas tipadas pelo driver, sem montar INSERT com texto do CSV.
         with cursor.copy(
-            "COPY importacao (origem, arquivo_origem, linha_origem, nome, cargo, orgao, uf) FROM STDIN"
+            "COPY importacao (origem, arquivo_origem, linha_origem, nome, cargo, orgao, uf, "
+            "competencia, valor_liquido, tipo_aposentadoria) FROM STDIN"
         ) as copy:
             for line_number, row in enumerate(reader, start=2):
                 if None in row or any(row[column] is None for column in HEADERS):
@@ -67,6 +71,9 @@ def load_staging(cursor: psycopg.Cursor[tuple[object, ...]], path: Path) -> None
                         row["cargo"],
                         row["orgao"],
                         row["uf"] or None,
+                        row["competencia"],
+                        row["valor_liquido"] or None,
+                        row["tipo_aposentadoria"] or None,
                     )
                 )
 
@@ -75,6 +82,7 @@ def import_data(database_url: str, path: Path) -> dict[str, object]:
     # Toda a carga usa uma transação: qualquer erro desfaz também os INSERT anteriores.
     with psycopg.connect(database_url) as connection:
         with connection.cursor() as cursor:
+            cursor.execute("SELECT pg_advisory_xact_lock(158246531)")
             cursor.execute(
                 """
                 SELECT
@@ -128,12 +136,31 @@ def import_data(database_url: str, path: Path) -> dict[str, object]:
             )
             cursor.execute(
                 """
-                INSERT INTO servidor (id, nome, cargo_id, orgao_id, uf_sigla)
-                SELECT dados.ordem, dados.nome, cargo.id, orgao.id, dados.uf
+                ALTER TABLE servidor
+                    DROP CONSTRAINT servidor_cargo_id_fkey,
+                    DROP CONSTRAINT servidor_orgao_id_fkey,
+                    DROP CONSTRAINT servidor_uf_sigla_fkey
+                """
+            )
+            cursor.execute(
+                """
+                INSERT INTO servidor (id, nome, cargo_id, orgao_id, uf_sigla,
+                    origem, arquivo_origem, linha_origem, competencia, valor_liquido, tipo_aposentadoria)
+                SELECT dados.ordem, dados.nome, cargo.id, orgao.id, dados.uf,
+                    dados.origem, dados.arquivo_origem, dados.linha_origem, dados.competencia,
+                    dados.valor_liquido, dados.tipo_aposentadoria
                 FROM importacao AS dados
                 JOIN cargo ON cargo.descricao = dados.cargo
                 JOIN orgao ON orgao.nome = dados.orgao
-                ORDER BY dados.ordem
+                """
+            )
+            # Valide as referências em lote na mesma transação da carga.
+            cursor.execute(
+                """
+                ALTER TABLE servidor
+                    ADD CONSTRAINT servidor_cargo_id_fkey FOREIGN KEY (cargo_id) REFERENCES cargo (id),
+                    ADD CONSTRAINT servidor_orgao_id_fkey FOREIGN KEY (orgao_id) REFERENCES orgao (id),
+                    ADD CONSTRAINT servidor_uf_sigla_fkey FOREIGN KEY (uf_sigla) REFERENCES uf (sigla)
                 """
             )
 
@@ -151,6 +178,10 @@ def import_data(database_url: str, path: Path) -> dict[str, object]:
             # Detecta perda de linhas caso algum JOIN não encontre a referência criada.
             if servidor != staging:
                 raise ValueError("a contagem importada nao corresponde ao arquivo tratado")
+
+            # Crie os índices sobre a carga pronta, evitando atualizá-los linha a linha.
+            cursor.execute(Path(__file__).with_name("indexes.sql").read_text(encoding="utf-8"))
+            cursor.execute("ANALYZE servidor; ANALYZE cargo; ANALYZE orgao")
 
     return {
         "arquivo_tratado": path.name,

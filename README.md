@@ -68,12 +68,18 @@ e importa os registros no PostgreSQL. Aguarde a conclusão mostrada nos logs;
 a API e o frontend só são liberados depois da carga. Se faltarem arquivos ou
 o tratamento não produzir registros válidos, a inicialização informa o erro.
 
-O tratamento remove repetições de nome, cargo, órgão e UF entre competências.
-Mudanças nesses campos permanecem como registros distintos. Os arquivos brutos
-são lidos sem alterações, e o CSV intermediário é descartado ao terminar.
+Cada linha válida mantém sua competência, situação, valor líquido e origem.
+Vínculos de meses diferentes e homônimos permanecem em registros separados.
+Na web e no desktop, combine a situação e o intervalo de competências com os
+demais filtros para consultar um período ou acompanhar valores mês a mês.
+Os arquivos brutos são lidos sem alterações, e o CSV intermediário é descartado.
 
 Nas próximas inicializações, o banco já preenchido é reutilizado, sem tratar
-ou importar novamente. Os dados ficam no volume nomeado do PostgreSQL.
+ou importar novamente. Os dados ficam no volume `postgres_competencias` do PostgreSQL.
+
+Ao atualizar a versão anterior, mantenha os arquivos brutos em `dados/` e rode
+`docker compose up --build`. O Compose usa um volume separado para reconstruir
+os registros mensais. O volume anterior, `postgres_data`, continua disponível.
 
 ### Conferir o funcionamento
 
@@ -97,8 +103,8 @@ incluem seu próprio Python/Tkinter; para rodar ou compilar pelo código, siga
 - [API e exemplos](backend/README.md)
 - [Execução e compilação do desktop](desktop/README.md)
 - [Campos dos conjuntos públicos](docs/mapeamento-campos.md)
-- [Plano de testes](docs/plano-testes.md)
-- [Relatório](docs/relatorio-final.pdf)
+- [Plano de testes](docs/relatorio/plano-testes.md)
+- [Relatório](docs/relatorio/relatorio-final.pdf)
 
 
 ## Contribuições
