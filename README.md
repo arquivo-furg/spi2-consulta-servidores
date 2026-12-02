@@ -101,9 +101,17 @@ incluem seu próprio Python/Tkinter; para rodar ou compilar pelo código, siga
 ## Deploy (branch `deploy-marcos`): Render + Neon
 
 Nesta branch, a API e a interface ficam no [Render](https://render.com) e o
-PostgreSQL fica no [Neon](https://neon.com). Os dois serviços do Render estão
-descritos em [`render.yaml`](render.yaml): a API usa o `backend/Dockerfile` e
-a interface é publicada como site estático, encaminhando `/api/*` para a API.
+PostgreSQL fica no [Neon](https://neon.com). Os serviços são criados pelo painel
+do Render, conectados à branch `deploy-marcos`:
+
+| Serviço | Tipo no Render | Configuração |
+|---|---|---|
+| API | Web Service, Docker | Root Directory `backend`, Dockerfile `./Dockerfile`, Health Check `/health`, variável `DATABASE_URL` |
+| Interface | Static Site | Root Directory `frontend`, Build `npm ci && npm run build`, Publish `dist`, variável `NODE_VERSION=24`, Rewrite `/api/*` → `https://<api>.onrender.com/api/*` |
+
+O navegador continua chamando `/api` na mesma origem da interface; a regra de
+rewrite do Render encaminha a chamada para a API, sem exigir CORS. O cliente
+desktop também pode usar a API publicada: `--api-url https://<api>.onrender.com`.
 
 A API lê a conexão em `DATABASE_URL`, configurada só no painel do Render.
 Use a string **sem pooling** do Neon (endereço sem `-pooler`): o pooler recusa o
