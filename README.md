@@ -103,8 +103,8 @@ incluem seu próprio Python/Tkinter; para rodar ou compilar pelo código, siga
 - [API e exemplos](backend/README.md)
 - [Execução e compilação do desktop](desktop/README.md)
 - [Campos dos conjuntos públicos](docs/mapeamento-campos.md)
-- [Plano de testes](docs/plano-testes.md)
-- [Relatório](docs/relatorio-final.pdf)
+- [Plano de testes](docs/relatorio/plano-testes.md)
+- [Relatório](docs/relatorio/relatorio-final.pdf)
 
 
 ## Contribuições
