@@ -154,6 +154,7 @@ Buscas por outras UFs retornam apenas 07/2026. Para outro recorte, use
 - [Campos dos conjuntos públicos](docs/mapeamento-campos.md)
 - [Plano de testes](docs/relatorio/plano-testes.md)
 - [Relatório](docs/relatorio/relatorio-final.pdf)
+- [Deploy no Render e Neon](docs/deploy/deploy-render-neon.pdf)
 
 
 ## Contribuições

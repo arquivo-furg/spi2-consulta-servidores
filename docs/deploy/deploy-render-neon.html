@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Deploy no Render com PostgreSQL no Neon</title>
+<style>
+  @page { size: A4; margin: 2cm 2cm 2cm 2cm; }
+  body { font-family: "Liberation Serif", "Times New Roman", serif; font-size: 11.5pt; line-height: 1.45; color: #111; }
+  h1 { font-size: 17pt; margin: 0 0 4pt; }
+  h2 { font-size: 13.5pt; margin: 18pt 0 6pt; border-bottom: 1px solid #999; padding-bottom: 2pt; }
+  h3 { font-size: 12pt; margin: 12pt 0 4pt; }
+  p, li { text-align: justify; }
+  code { font-family: "Liberation Mono", monospace; font-size: 9.8pt; background: #f1f1f1; padding: 0 2pt; }
+  pre { font-family: "Liberation Mono", monospace; font-size: 9.3pt; background: #f4f4f4; border: 1px solid #ddd; padding: 6pt 8pt; white-space: pre-wrap; }
+  table { border-collapse: collapse; width: 100%; margin: 6pt 0; font-size: 10.5pt; }
+  th, td { border: 1px solid #aaa; padding: 3pt 6pt; text-align: left; vertical-align: top; }
+  th { background: #eee; }
+  .meta { color: #333; margin-bottom: 10pt; }
+  .meta td { border: none; padding: 1pt 6pt 1pt 0; }
+  .nota { border-left: 3px solid #777; padding: 2pt 8pt; background: #fafafa; }
+  h2 { page-break-after: avoid; } table, pre { page-break-inside: avoid; }
+</style>
+</head>
+<body>
+
+<h1>Deploy da aplicação no Render com PostgreSQL no Neon</h1>
+<table class="meta">
+  <tr><td><b>Disciplina</b></td><td>Sistemas para Internet II: trabalho prático de deploy (4º bimestre)</td></tr>
+  <tr><td><b>Aluno</b></td><td>Marcos Freitas</td></tr>
+  <tr><td><b>Aplicação</b></td><td><a href="https://spi2-web-marcos.onrender.com">https://spi2-web-marcos.onrender.com</a></td></tr>
+  <tr><td><b>API</b></td><td><a href="https://spi2-api-marcos.onrender.com/health">https://spi2-api-marcos.onrender.com/health</a></td></tr>
+  <tr><td><b>Repositório</b></td><td><a href="https://github.com/arquivo-furg/spi2-consulta-servidores/tree/deploy-marcos">github.com/arquivo-furg/spi2-consulta-servidores</a>, branch <code>deploy-marcos</code></td></tr>
+</table>
+
+<p class="nota">Este documento descreve a configuração sem incluir credenciais. A URL de conexão
+do banco existe apenas no painel do Render e em um arquivo local ignorado pelo Git.</p>
+
+<h2>1. Arquitetura publicada</h2>
+<p>A aplicação de consulta de servidores públicos (projeto do 3º bimestre) foi publicada em três partes:</p>
+<table>
+  <tr><th>Parte</th><th>Onde executa</th><th>Função</th></tr>
+  <tr><td>Interface React</td><td>Render, <i>Static Site</i> <code>spi2-web-marcos</code></td><td>Página acessada pelo navegador.</td></tr>
+  <tr><td>API Flask/Gunicorn</td><td>Render, <i>Web Service</i> Docker <code>spi2-api-marcos</code></td><td>Valida os filtros e consulta o banco.</td></tr>
+  <tr><td>PostgreSQL 18</td><td>Neon, projeto “Deploy SPI2”, região São Paulo</td><td>Guarda as tabelas <code>servidor</code>, <code>cargo</code>, <code>orgao</code> e <code>uf</code>.</td></tr>
+</table>
+<p>Fluxo de uma busca: o navegador chama <code>/api/servidores</code> no próprio endereço da interface.
+Uma regra de <i>rewrite</i> do Render encaminha a chamada para a API. A API lê a variável
+<code>DATABASE_URL</code>, conecta ao Neon e executa a consulta. Depois devolve o JSON, que a interface exibe.
+Como a interface e a API aparecem para o navegador na mesma origem, não é necessário configurar CORS.</p>
+
+<h2>2. Preparação do código (branch <code>deploy-marcos</code>)</h2>
+<p>A branch foi criada a partir da <code>dev</code>, que já continha as correções apontadas pelo professor
+(exibição de mais colunas dos servidores). Para o deploy, foram feitos os ajustes abaixo,
+mantendo o funcionamento local com Docker Compose:</p>
+<ul>
+  <li><b><code>backend/database.py</code></b>: se <code>DATABASE_URL</code> estiver definida, a conexão usa essa URL
+  completa, que já traz <code>sslmode=require</code>. Sem ela, continuam valendo as variáveis
+  <code>DB_HOST</code>, <code>DB_PORT</code> etc. do Compose. O limite de tempo por consulta
+  (<code>statement_timeout</code>) é aplicado nos dois casos.</li>
+  <li><b><code>backend/gunicorn.conf.py</code></b>: o servidor escuta em <code>0.0.0.0</code> na porta informada pelo
+  Render na variável <code>PORT</code>. Sem ela, usa a porta 8000.</li>
+  <li><b><code>backend/Dockerfile</code></b>: no Compose, o container carrega os arquivos locais no banco antes de
+  iniciar a API. Quando <code>DATABASE_URL</code> está definida, essa etapa é pulada, porque o banco do Neon já foi
+  carregado manualmente (seção 3.3) e o container do Render não tem os arquivos brutos.</li>
+  <li><b><code>db/recorte_deploy.py</code></b>: novo script que gera o recorte de dados do Neon (seção 3.3).</li>
+  <li><b><code>backend/tests/test_database.py</code></b>: testes das duas formas de conexão. Os 19 testes da API e
+  os 21 testes de <code>db/</code> passam.</li>
+</ul>
+
+<h2>3. Configuração do banco no Neon</h2>
+<h3>3.1 Criação do projeto</h3>
+<ol>
+  <li>Em <i>New Project</i>: nome “Deploy SPI2”, região <b>AWS South America East 1 (São Paulo)</b>,
+  Postgres <b>18</b> (mesma versão do <code>db/Dockerfile</code> usado localmente) e banco <code>spi-db</code>.
+  A opção Better Auth ficou desativada.</li>
+  <li>No botão <b>Connect</b>, foram selecionados a branch <code>production</code>, o banco <code>spi-db</code> e a role dona do
+  banco. A URL foi copiada <b>com a opção <i>Connection pooling</i> desligada</b> (endereço sem <code>-pooler</code>); o motivo está na seção 3.2.</li>
+</ol>
+
+<h3>3.2 Conexão direta em vez da conexão com pooling</h3>
+<p>A API envia <code>statement_timeout</code> ao abrir a conexão, para cancelar consultas pesadas. Nos testes,
+a URL com pooling foi recusada pelo Neon com o erro
+<code>unsupported startup parameter in options: statement_timeout</code>, pois o pooler (PgBouncer) não aceita
+esse parâmetro. A URL direta funciona. A API usa um processo com 4 threads e abre poucas conexões
+simultâneas, então a conexão direta é suficiente.</p>
+
+<h3>3.3 Criação das tabelas e carga dos dados</h3>
+<p>Assim como na entrega original do projeto, os dados são baixados e carregados <b>manualmente, uma única vez</b>,
+a partir de uma máquina local. O Render não baixa nem trata arquivos. A URL de conexão foi guardada em um arquivo local
+<code>.env.deploy</code>, incluído no <code>.gitignore</code>. Os comandos foram:</p>
+<pre>python db/baixar_dados.py                    # 22 arquivos do Portal de Dados Abertos (~2,1 GB)
+python db/prepare_data.py --aposentados dados/aposentados --carreiras dados/carreiras --saida output/tratado.csv
+python db/recorte_deploy.py --entrada output/tratado.csv --saida output/recorte.csv
+psql "$DATABASE_URL" -f db/schema.sql        # cria as tabelas (equivale a executar o SQL no SQL Editor do Neon)
+python db/import_data.py --arquivo output/recorte.csv --database-url "$DATABASE_URL"</pre>
+<p>O <code>import_data.py</code> carrega tudo em uma única transação, cria os índices e confere se o número de linhas
+importadas é igual ao do arquivo tratado. A carga levou cerca de 1 minuto.</p>
+
+<h3>3.4 Por que os dados foram recortados</h3>
+<p>O plano gratuito do Neon permite <b>1 GB de armazenamento por projeto</b>. A base completa do projeto tem
+11 competências (09/2025 a 07/2026) e cerca de <b>12 milhões de linhas</b>. Para medir o espaço, uma competência de Carreiras/Cargos
+(1,09 milhão de linhas) foi importada em um PostgreSQL 18 local: ela ocupou <b>cerca de 530 MB</b>, incluindo os índices
+usados nas buscas por nome, cargo e órgão. Só o índice de nomes parecidos (trigramas) tem 153 MB. Por essa medição, a base completa
+ocuparia por volta de 6 GB, seis vezes o limite. Remover índices não resolveria, porque eles são o que mantém as buscas
+dentro do tempo limite.</p>
+<p>Para usar o máximo possível do espaço sem deixar nenhuma busca vazia, o recorte publicado mantém:</p>
+<table>
+  <tr><th>Conjunto</th><th>Competências</th><th>Linhas</th><th>Motivo</th></tr>
+  <tr><td>Carreiras/Cargos, todas as UFs</td><td>07/2026 (mais recente)</td><td>1.090.894</td><td>Busca nacional por nome, cargo, órgão e UF.</td></tr>
+  <tr><td>Carreiras/Cargos, RS</td><td>09/2025 a 06/2026</td><td>669.694</td><td>Mantém a consulta mês a mês (situação e remuneração por competência) para o estado da FURG.</td></tr>
+  <tr><td>Aposentados</td><td>todas</td><td>6.392</td><td>Conjunto pequeno, mantido completo.</td></tr>
+  <tr><td colspan="2"><b>Total publicado</b></td><td><b>1.766.980</b></td><td>844 MB no Neon (≈ 84% do limite).</td></tr>
+</table>
+<p>Consequência: para UFs diferentes do RS, a consulta retorna apenas a competência 07/2026. O recorte é
+configurável: <code>recorte_deploy.py --competencia-completa AAAA-MM --ufs-historico RS,SC</code>.</p>
+
+<h2>4. Publicação no Render</h2>
+<p>A conta do Render foi conectada ao GitHub com acesso ao repositório <code>arquivo-furg/spi2-consulta-servidores</code>.</p>
+
+<h3>4.1 API: Web Service com Docker</h3>
+<table>
+  <tr><th>Campo</th><th>Valor</th></tr>
+  <tr><td>Tipo</td><td>New → <b>Web Service</b>, linguagem <b>Docker</b></td></tr>
+  <tr><td>Nome / Branch</td><td><code>spi2-api-marcos</code> / <code>deploy-marcos</code></td></tr>
+  <tr><td>Região / Instância</td><td>Virginia (US East) / Free</td></tr>
+  <tr><td>Root Directory</td><td><code>backend</code> (o <code>Dockerfile</code> e o contexto de build ficam nessa subpasta)</td></tr>
+  <tr><td>Health Check Path</td><td><code>/health</code></td></tr>
+  <tr><td>Variável <code>DATABASE_URL</code></td><td>URL direta copiada do Neon (seção 3.1), informada só no painel</td></tr>
+  <tr><td>Variável <code>DB_STATEMENT_TIMEOUT_MS</code></td><td><code>15000</code> (seção 6)</td></tr>
+</table>
+<p>O Render não oferece região na América do Sul. Virginia é a região disponível com menor latência até o Neon em São Paulo.
+No build, o Render constrói a imagem a partir do <code>backend/Dockerfile</code> (Python 3.14, dependências do
+<code>requirements.txt</code>). Na execução, inicia o Gunicorn na porta <code>PORT</code>.</p>
+
+<h3>4.2 Interface: Static Site</h3>
+<table>
+  <tr><th>Campo</th><th>Valor</th></tr>
+  <tr><td>Tipo / Nome / Branch</td><td>New → <b>Static Site</b> / <code>spi2-web-marcos</code> / <code>deploy-marcos</code></td></tr>
+  <tr><td>Root Directory</td><td><code>frontend</code></td></tr>
+  <tr><td>Build Command / Publish Directory</td><td><code>npm ci &amp;&amp; npm run build</code> / <code>dist</code></td></tr>
+  <tr><td>Variável</td><td><code>NODE_VERSION=24</code> (mesma versão do <code>frontend/Dockerfile</code>)</td></tr>
+  <tr><td>Redirects/Rewrites</td><td>Source <code>/api/*</code> → Destination <code>https://spi2-api-marcos.onrender.com/api/*</code>, Action <b>Rewrite</b></td></tr>
+</table>
+<p>A interface faz suas chamadas para <code>/api</code> na própria origem. No ambiente local, o Vite encaminha essas chamadas
+para o backend. No Render, o encaminhamento é feito pela regra de rewrite, então o código do frontend não precisou mudar.</p>
+
+<h2>5. Verificação</h2>
+<p>Com os dois serviços ativos, foram testadas uma rota simples e rotas que consultam o banco pela URL pública:</p>
+<table>
+  <tr><th>Requisição</th><th>Resultado</th></tr>
+  <tr><td><code>GET /health</code> (API)</td><td>200, <code>{"sucesso": true, "mensagem": "api disponivel"}</code></td></tr>
+  <tr><td>Página inicial da aplicação</td><td>200, interface carregada</td></tr>
+  <tr><td><code>uf=RS</code>, páginas 1 e 2</td><td>200, 736.436 registros, 73.644 páginas</td></tr>
+  <tr><td><code>uf=RS</code>, competências 09/2025 a 07/2026</td><td>200, resultados ordenados por competência</td></tr>
+  <tr><td><code>nome=MARIA DA SILVA</code> (exata)</td><td>200, 6 registros</td></tr>
+  <tr><td><code>similar=MARIA DA SILVA</code> (aproximada)</td><td>200, 100 registros (limite da busca aproximada)</td></tr>
+  <tr><td><code>situacao=aposentado</code></td><td>200, 6.392 registros (igual ao total carregado)</td></tr>
+  <tr><td><code>orgao=UNIVERSIDADE FEDERAL DO RIO GRANDE</code></td><td>200, 34.713 registros</td></tr>
+  <tr><td><code>uf=XX</code></td><td>400, <code>uf invalida</code> (validação mantida)</td></tr>
+</table>
+<p>As contagens foram conferidas com consultas executadas direto no banco do Neon. O cliente desktop do projeto também pode usar
+a API publicada: <code>--api-url https://spi2-api-marcos.onrender.com</code>.</p>
+
+<h2>6. Problemas encontrados e soluções</h2>
+<table>
+  <tr><th>Problema</th><th>Causa</th><th>Solução</th></tr>
+  <tr><td>Erro ao conectar pela URL com pooling</td><td>O PgBouncer do Neon não aceita <code>statement_timeout</code> na inicialização da conexão.</td><td>Uso da URL direta (seção 3.2).</td></tr>
+  <tr><td>Busca pela interface com HTTP 502 (<code>x-render-routing: rewrite-error</code>)</td><td>Destino da regra de rewrite digitado incorretamente.</td><td>Correção do Destination para o endereço completo da API, com <code>/api/*</code>.</td></tr>
+  <tr><td>Primeira busca aproximada com HTTP 504</td><td>O Neon gratuito desliga após 5 minutos sem uso e perde o cache. O índice de nomes (244 MB) precisa ser lido de novo e a consulta passava de 5 s.</td><td><code>DB_STATEMENT_TIMEOUT_MS</code> passou para 15000. A primeira busca demora mais, mas responde; com o cache carregado, a consulta leva menos de 0,5 s no banco.</td></tr>
+</table>
+
+<h2>7. Observações sobre o ambiente gratuito</h2>
+<ul>
+  <li>O Web Service gratuito do Render é suspenso após 15 minutos sem acesso. A primeira requisição depois disso pode levar
+  cerca de 50 segundos, enquanto o serviço volta a iniciar. Isso não indica falha.</li>
+  <li>As buscas levam em torno de 2 a 3 segundos, principalmente pela distância entre o Render (EUA) e o Neon (São Paulo):
+  cada requisição abre conexões seguras (TLS) com o banco.</li>
+  <li>Somente os dados descritos na seção 3.4 estão publicados. A base completa continua disponível pela execução local
+  com Docker Compose, descrita no README.</li>
+</ul>
+
+</body>
+</html>
