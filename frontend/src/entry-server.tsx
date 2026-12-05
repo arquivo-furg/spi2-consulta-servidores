@@ -1,5 +1,4 @@
-import { StrictMode, useState } from 'react'
-import { createRoot } from 'react-dom/client'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { AppLayout } from './components/AppLayout'
 import { Pagination } from './components/Pagination'
 import { ResultsList, type Servidor } from './components/ResultsList'
@@ -7,7 +6,6 @@ import {
   SearchForm,
   type SearchFormValues,
 } from './components/SearchForm'
-import './index.css'
 
 const PAGE_SIZE = 10
 
@@ -81,36 +79,34 @@ function isApiResponse(payload: unknown): payload is ApiResponse {
     : candidate.dados === null
 }
 
-async function buscarServidores(page: number, values?: SearchFormValues) {
+async function buscarServidores(page: number, values: SearchFormValues, apiBaseUrl: string) {
   const searchParams = new URLSearchParams()
 
-  if (values) {
-    // O mesmo campo de nome vira nome ou similar, conforme a opção do formulário.
-    if (values.nome) {
-      if (values.modoNome === 'similar') {
-        searchParams.set('similar', values.nome)
+  // O mesmo campo de nome vira nome ou similar, conforme a opção do formulário.
+  if (values.nome) {
+    if (values.modoNome === 'similar') {
+      searchParams.set('similar', values.nome)
 
-        if (values.limite) {
-          searchParams.set('limit', values.limite)
-        }
-      } else {
-        searchParams.set('nome', values.nome)
+      if (values.limite) {
+        searchParams.set('limit', values.limite)
       }
+    } else {
+      searchParams.set('nome', values.nome)
     }
+  }
 
-    const exactFilters = [
-      ['cargo', values.cargo],
-      ['uf', values.uf],
-      ['orgao', values.orgao],
-      ['situacao', values.situacao],
-      ['competencia_de', values.competenciaDe],
-      ['competencia_ate', values.competenciaAte],
-    ]
+  const exactFilters = [
+    ['cargo', values.cargo],
+    ['uf', values.uf],
+    ['orgao', values.orgao],
+    ['situacao', values.situacao],
+    ['competencia_de', values.competenciaDe],
+    ['competencia_ate', values.competenciaAte],
+  ]
 
-    for (const [parameter, value] of exactFilters) {
-      if (value) {
-        searchParams.set(parameter, value)
-      }
+  for (const [parameter, value] of exactFilters) {
+    if (value) {
+      searchParams.set(parameter, value)
     }
   }
 
@@ -120,7 +116,9 @@ async function buscarServidores(page: number, values?: SearchFormValues) {
   let response: Response
 
   try {
-    response = await fetch(`/api/servidores?${searchParams}`)
+    response = await fetch(new URL(`/api/servidores?${searchParams}`, apiBaseUrl), {
+      signal: AbortSignal.timeout(65_000),
+    })
   } catch {
     throw new Error('Não foi possível conectar ao serviço de dados.')
   }
@@ -161,70 +159,46 @@ async function buscarServidores(page: number, values?: SearchFormValues) {
   }
 }
 
-function App() {
-  const [filtros, setFiltros] = useState<SearchFormValues>()
-  const [paginaAtual, setPaginaAtual] = useState(1)
-  const [resultados, setResultados] = useState<Servidor[]>([])
-  const [totalPaginas, setTotalPaginas] = useState(0)
-  const [totalResultados, setTotalResultados] = useState(0)
-  const [emCarregamento, setEmCarregamento] = useState(false)
-  const [mensagemErro, setMensagemErro] = useState<string | null>(null)
-
-  function atualizarResultados({
-    resultados: novosResultados,
-    totalPaginas: novoTotalPaginas,
-    totalResultados: novoTotalResultados,
-  }: Awaited<ReturnType<typeof buscarServidores>>) {
-    setResultados(novosResultados)
-    setTotalPaginas(novoTotalPaginas)
-    setTotalResultados(novoTotalResultados)
+function readFilters(query: URLSearchParams): SearchFormValues {
+  return {
+    nome: query.get('nome') ?? '',
+    modoNome: query.get('modoNome') === 'similar' ? 'similar' : 'exata',
+    limite: query.get('limite') ?? '',
+    cargo: query.get('cargo') ?? '',
+    uf: query.get('uf') ?? '',
+    orgao: query.get('orgao') ?? '',
+    situacao: query.get('situacao') ?? '',
+    competenciaDe: query.get('competencia_de') ?? '',
+    competenciaAte: query.get('competencia_ate') ?? '',
   }
+}
 
-  async function executarBusca(page: number, values?: SearchFormValues) {
-    setEmCarregamento(true)
-    setMensagemErro(null)
+export async function renderPage(query?: URLSearchParams, apiBaseUrl = 'http://localhost:8000') {
+  const filtros = query && readFilters(query)
+  const page = query?.get('page') ?? '1'
+  const paginaAtual = /^[1-9][0-9]*$/.test(page) ? Number(page) : 1
+  let resultados: Servidor[] = []
+  let totalPaginas = 0
+  let totalResultados = 0
+  let mensagemErro: string | null = null
 
-    try {
-      const resposta = await buscarServidores(page, values)
-      atualizarResultados(resposta)
-    } catch (error) {
-      setResultados([])
-      setTotalPaginas(0)
-      setTotalResultados(0)
-      setMensagemErro(
-        error instanceof Error
-          ? error.message
-          : 'Não foi possível concluir a busca.',
-      )
-    } finally {
-      setEmCarregamento(false)
+  if (filtros) {
+    const { nome, cargo, uf, orgao, situacao, competenciaDe, competenciaAte } = filtros
+    if (![nome, cargo, uf, orgao, situacao, competenciaDe, competenciaAte].some(value => value.trim())) {
+      mensagemErro = 'Informe ao menos um filtro para realizar a busca.'
+    } else {
+      try {
+        const resposta = await buscarServidores(paginaAtual, filtros, apiBaseUrl)
+        resultados = resposta.resultados
+        totalPaginas = resposta.totalPaginas
+        totalResultados = resposta.totalResultados
+      } catch (error) {
+        mensagemErro = error instanceof Error ? error.message : 'Não foi possível concluir a busca.'
+      }
     }
   }
 
-  function handleSearch(values: SearchFormValues) {
-    // Filtro novo sempre começa na página 1, não na página da consulta anterior.
-    setFiltros(values)
-    setPaginaAtual(1)
-
-    if (!values.nome && !values.cargo && !values.uf && !values.orgao &&
-        !values.situacao && !values.competenciaDe && !values.competenciaAte) {
-      setResultados([])
-      setTotalPaginas(0)
-      setTotalResultados(0)
-      setMensagemErro('Informe ao menos um filtro para realizar a busca.')
-      return
-    }
-
-    void executarBusca(1, values)
-  }
-
-  function handlePageChange(page: number) {
-    // Reusa os filtros da busca enviada, mesmo se o formulário estiver sendo editado.
-    setPaginaAtual(page)
-    void executarBusca(page, filtros)
-  }
-
-  return (
+  return renderToStaticMarkup(
     <AppLayout>
       <section
         aria-labelledby="page-title"
@@ -243,34 +217,26 @@ function App() {
           Consulte informações de aposentados, carreiras e cargos em uma
           interface simples e organizada.
         </p>
-        <SearchForm isLoading={emCarregamento} onSearch={handleSearch} />
+        <SearchForm values={filtros} />
       </section>
       <ResultsList
         errorMessage={mensagemErro}
         hasSearched={filtros !== undefined}
-        isLoading={emCarregamento}
+        isLoading={false}
         resultados={resultados}
         totalResultados={totalResultados}
       />
-      {!emCarregamento && !mensagemErro && totalPaginas > 1 && (
+      {filtros && !mensagemErro && totalPaginas > 1 && (
         <Pagination
           currentPage={paginaAtual}
-          onPageChange={handlePageChange}
+          hrefForPage={(page) => {
+            const params = new URLSearchParams(query)
+            params.set('page', String(page))
+            return `/busca?${params}`
+          }}
           totalPages={totalPaginas}
         />
       )}
     </AppLayout>
   )
 }
-
-const root = document.getElementById('root')
-
-if (!root) {
-  throw new Error('Elemento raiz nao encontrado')
-}
-
-createRoot(root).render(
-  <StrictMode>
-    <App />
-  </StrictMode>,
-)

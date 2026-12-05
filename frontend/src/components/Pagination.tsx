@@ -1,16 +1,16 @@
 interface PaginationProps {
   currentPage: number
   totalPages: number
-  onPageChange: (page: number) => void
+  hrefForPage: (page: number) => string
 }
 
 const buttonClassName =
-  'min-h-11 min-w-11 rounded-pill border border-primary px-4 text-sm font-semibold text-primary transition-colors hover:bg-primary hover:text-white focus:outline-none focus:ring-2 focus:ring-link focus:ring-offset-2 disabled:cursor-not-allowed disabled:border-border disabled:bg-surface disabled:text-disabled'
+  'inline-flex items-center justify-center min-h-11 min-w-11 rounded-pill border border-primary px-4 text-sm font-semibold text-primary transition-colors hover:bg-primary hover:text-white focus:outline-none focus:ring-2 focus:ring-link focus:ring-offset-2'
 
 export function Pagination({
   currentPage,
   totalPages,
-  onPageChange,
+  hrefForPage,
 }: PaginationProps) {
   // Mostra até cinco páginas, deslocando a faixa quando chega perto do fim.
   const firstPage = Math.max(1, Math.min(currentPage - 2, totalPages - 4))
@@ -25,42 +25,35 @@ export function Pagination({
       aria-label="Paginação dos resultados"
       className="mt-5 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center sm:justify-center"
     >
-      <button
-        className={`${buttonClassName} w-full sm:w-auto`}
-        disabled={currentPage === 1}
-        onClick={() => onPageChange(currentPage - 1)}
-        type="button"
-      >
-        Anterior
-      </button>
+      {currentPage === 1 ? (
+        <span aria-disabled="true" className={`${buttonClassName} w-full sm:w-auto pointer-events-none opacity-50`}>Anterior</span>
+      ) : (
+        <a className={`${buttonClassName} w-full sm:w-auto`} href={hrefForPage(currentPage - 1)}>Anterior</a>
+      )}
 
       <div className="col-span-2 row-start-2 flex flex-wrap justify-center gap-2 sm:contents">
         {pages.map((page) => (
-          <button
+          <a
             aria-current={page === currentPage ? 'page' : undefined}
             aria-label={`Página ${page}`}
-            className={`size-11 rounded-pill border text-sm font-semibold transition-colors focus:outline-none focus:ring-2 focus:ring-link focus:ring-offset-2 ${
+            className={`inline-flex items-center justify-center size-11 rounded-pill border text-sm font-semibold transition-colors focus:outline-none focus:ring-2 focus:ring-link focus:ring-offset-2 ${
               page === currentPage
                 ? 'border-primary bg-primary text-white'
                 : 'border-primary bg-surface text-primary hover:bg-primary-hover hover:text-white'
             }`}
             key={page}
-            onClick={() => onPageChange(page)}
-            type="button"
+            href={hrefForPage(page)}
           >
             {page}
-          </button>
+          </a>
         ))}
       </div>
 
-      <button
-        className={`${buttonClassName} col-start-2 row-start-1 w-full sm:w-auto`}
-        disabled={currentPage === totalPages}
-        onClick={() => onPageChange(currentPage + 1)}
-        type="button"
-      >
-        Próxima
-      </button>
+      {currentPage === totalPages ? (
+        <span aria-disabled="true" className={`${buttonClassName} col-start-2 row-start-1 w-full sm:w-auto pointer-events-none opacity-50`}>Próxima</span>
+      ) : (
+        <a className={`${buttonClassName} col-start-2 row-start-1 w-full sm:w-auto`} href={hrefForPage(currentPage + 1)}>Próxima</a>
+      )}
     </nav>
   )
 }
