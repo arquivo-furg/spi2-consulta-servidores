@@ -98,6 +98,39 @@ O cliente desktop é executado fora do Docker. Os pacotes Windows e Linux
 incluem seu próprio Python/Tkinter; para rodar ou compilar pelo código, siga
 [as instruções do desktop](desktop/README.md). A API e os dados continuam necessários.
 
+## Deploy individual no Render e no Neon
+
+1. Clone o repositório e selecione a branch `deploy-pedro`.
+   [GitHub: clonar um repositório](https://docs.github.com/en/repositories/creating-and-managing-repositories/cloning-a-repository).
+2. Crie um projeto no Neon. No **SQL Editor**, execute `db/schema.sql`.
+   Em **Connect**, copie a conexão direta. Com Python e as dependências de
+   `backend/requirements.txt` instalados, defina `DATABASE_URL` na sessão local
+   e execute os dois comandos abaixo. Use arquivos das mesmas competências nas
+   duas pastas. A carga já cria os índices.
+   [Neon: SQL Editor](https://neon.com/docs/get-started/query-with-neon-sql-editor)
+   e [conexão](https://neon.com/docs/connect/connect-intro).
+
+   ```text
+   python db/prepare_data.py --aposentados dados/aposentados --carreiras dados/carreiras --saida output/tratado.csv
+   python db/import_data.py --arquivo output/tratado.csv
+   ```
+
+3. No Render, abra **New > Web Service > Public Git Repository**, informe a
+   URL pública do GitHub e selecione a branch `deploy-pedro`. Escolha Docker. Use `backend` como **Root Directory** e `./Dockerfile` como **Dockerfile Path**.
+   Defina `DATABASE_URL` no painel, `/health` como **Health Check Path** e
+   `gunicorn --config gunicorn.conf.py app:app` como **Docker Command**.
+   [Render: Docker](https://render.com/docs/docker)
+   e [variáveis de ambiente](https://render.com/docs/configure-environment-variables).
+4. Crie outro **Web Service** na mesma branch, desta vez do tipo Node.
+   Use `frontend`, o Node 24 padrão do Render, build `npm ci && npm run build` e start `npm start`.
+   Defina `API_BASE_URL` com a URL do serviço da API.
+   [Render: Web Services](https://render.com/docs/web-services).
+5. Na URL do frontend, abra `/` e faça uma consulta. A tela inicial vem de
+   `dist/client/home.html`, gerado no build (SSG). O formulário abre `/busca`,
+   que consulta a API e devolve os resultados no HTML de cada requisição (SSR).
+   Também é possível conferir o formulário e os resultados com JavaScript
+   desativado. [Vite: SSR e pré-renderização](https://vite.dev/guide/ssr).
+
 ## Documentação
 
 - [API e exemplos](backend/README.md)
