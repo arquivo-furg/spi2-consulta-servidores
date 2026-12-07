@@ -85,9 +85,9 @@ async function buscarServidores(page: number, values?: SearchFormValues) {
   const searchParams = new URLSearchParams()
 
   if (values) {
-    // O mesmo campo de nome vira nome ou similar, conforme a opção do formulário.
+    // Nome com % vira busca por similaridade; sem %, busca exata.
     if (values.nome) {
-      if (values.modoNome === 'similar') {
+      if (values.nome.includes('%')) {
         searchParams.set('similar', values.nome)
 
         if (values.limite) {
