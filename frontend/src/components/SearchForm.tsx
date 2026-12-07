@@ -87,7 +87,9 @@ export function SearchForm({ isLoading, onSearch }: SearchFormProps) {
           />
         </label>
         <p id="nome-ajuda" className="mt-2 text-xs leading-5 text-muted sm:text-sm">
-          Nome completo para busca exata. Use %, como em PEDRO% ou %ANA%SILVA%.
+          Digite o nome inteiro para busca exata. % vale por zero ou mais caracteres.
+          PEDRO% exige Pedro no início. %ANA%SILVA% aceita texto antes de ANA,
+          entre ANA e SILVA e após SILVA.
         </p>
       </div>
 
