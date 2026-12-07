@@ -38,7 +38,6 @@ export interface SearchFormValues {
   competenciaDe: string
   competenciaAte: string
   limite: string
-  modoNome: 'exata' | 'similar'
   nome: string
   orgao: string
   situacao: string
@@ -53,28 +52,22 @@ export function SearchForm({ values }: { values?: SearchFormValues }) {
       action="/busca"
       method="get"
     >
-      <label className={labelClassName}>
-        Nome
-        <input
-          className={fieldClassName}
-          defaultValue={values?.nome}
-          name="nome"
-          placeholder="Digite o nome"
-          type="text"
-        />
-      </label>
-
-      <label className={labelClassName}>
-        Tipo de busca por nome
-        <select
-          className={`${fieldClassName} cursor-pointer`}
-          defaultValue={values?.modoNome ?? 'exata'}
-          name="modoNome"
-        >
-          <option value="exata">Exata</option>
-          <option value="similar">Similaridade</option>
-        </select>
-      </label>
+      <div className="min-w-0 md:col-span-2">
+        <label className={labelClassName}>
+          Nome
+          <input
+            aria-describedby="nome-ajuda"
+            className={fieldClassName}
+            defaultValue={values?.nome}
+            name="nome"
+            placeholder="Digite o nome"
+            type="text"
+          />
+        </label>
+        <p className="mt-2 text-sm leading-5 text-muted" id="nome-ajuda">
+          Digite o nome inteiro para busca exata. % vale por zero ou mais caracteres. PEDRO% exige Pedro no início. %ANA%SILVA% aceita texto antes de ANA, entre ANA e SILVA e após SILVA.
+        </p>
+      </div>
 
       <label className={labelClassName}>
         Limite da busca por similaridade
