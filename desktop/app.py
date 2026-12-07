@@ -92,7 +92,11 @@ class ConsultaApp(tk.Tk):
         self.name_entry = self._field(form, 'Nome', self.fields['nome'], 0, 0, span=2)
         name_help = ttk.Label(
             form,
-            text='Nome completo para busca exata. Use %, como em PEDRO% ou %ANA%SILVA%.',
+            text=(
+                'Digite o nome inteiro para busca exata. % vale por zero ou mais caracteres. '
+                'PEDRO% exige Pedro no início. %ANA%SILVA% aceita texto antes de ANA, '
+                'entre ANA e SILVA e após SILVA.'
+            ),
             wraplength=540,
         )
         name_help.grid(row=2, column=0, columnspan=2, sticky='w', padx=(0, 8), pady=(0, 3))
