@@ -182,7 +182,7 @@ export function SearchForm({ values }: { values?: SearchFormValues }) {
         <input className={fieldClassName} name="competencia_ate" defaultValue={values?.competenciaAte} type="month" pattern="[0-9]{4}-(0[1-9]|1[0-2])" placeholder="AAAA-MM" />
       </label>
 
-      <div className="flex items-end justify-end">
+      <div className="flex items-end justify-end md:col-span-2">
         <button
           className="min-h-12 w-full rounded-pill bg-primary px-6 py-3 text-[15px] font-semibold text-white transition-colors hover:bg-primary-hover focus:outline-none focus:ring-2 focus:ring-link focus:ring-offset-2 sm:w-auto"
           type="submit"
