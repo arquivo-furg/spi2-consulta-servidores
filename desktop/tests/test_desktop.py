@@ -131,12 +131,12 @@ class InterfaceTests(TestCase):
     def test_filter_mapping_and_null_uf(self):
         self.app.fields['nome'].set('%ANA%SILVA%')
         self.app.fields['cargo'].set('ANALISTA')
-        self.app.limit.set('7')
         with patch('app.search', return_value=payload()) as request:
             self.app.search_button.invoke()
             self.finish()
         self.assertEqual(request.call_args.args[1]['similar'], '%ANA%SILVA%')
-        self.assertEqual(request.call_args.args[1]['limit'], '7')
+        # Sem similaridade, % é padrão e o limit fica no padrão da API.
+        self.assertNotIn('limit', request.call_args.args[1])
         self.assertNotIn('nome', request.call_args.args[1])
         row = self.app.table.get_children()[0]
         self.assertEqual(self.app.table.item(row, 'values')[2], 'Não informada')
@@ -148,7 +148,6 @@ class InterfaceTests(TestCase):
         retiree = {**ROW, 'situacao': 'aposentado', 'competencia': '2025-09',
                    'valor_liquido': '1234.56', 'tipo_aposentadoria': 'VOLUNTARIA'}
         self.app.fields['nome'].set(ROW['nome'])
-        self.app.limit.set('7')
         with patch('app.search', return_value={**payload(total=1), 'dados': [retiree]}) as request:
             self.app.submit()
             self.finish()
@@ -162,6 +161,75 @@ class InterfaceTests(TestCase):
         for field in ('Situação na competência: Aposentado', 'Competência: 09/2025',
                       'Rendimento líquido: R$ 1.234,56', 'Tipo de aposentadoria: VOLUNTARIA'):
             self.assertIn(field, details)
+
+    def test_limit_is_enabled_only_with_similarity(self):
+        self.assertEqual(self.app.similarity.get(), 'Não')
+        self.assertEqual(self.app.limit.get(), '100')
+        self.assertEqual(str(self.app.limit_entry['state']), 'disabled')
+        self.app.similarity.set('Sim')
+        self.assertEqual(str(self.app.limit_entry['state']), 'normal')
+        self.app.similarity.set('Não')
+        self.assertEqual(str(self.app.limit_entry['state']), 'disabled')
+
+    def test_approximate_search_sends_limit_and_separates_wildcards(self):
+        cases = (('PEDRO%', 'PEDRO'), ('%ANA%%SILVA%', 'ANA SILVA'), (' PEDRO  SILVA ', 'PEDRO SILVA'),
+                 # Só curingas: o valor original segue para a API responder parâmetro inválido.
+                 ('%%', '%%'))
+        for name, expected in cases:
+            with self.subTest(name=name):
+                self.app.clear()
+                self.app.fields['nome'].set(name)
+                self.app.similarity.set('Sim')
+                self.app.limit.set('20')
+                with patch('app.search', return_value=payload()) as request:
+                    self.app.submit()
+                    self.finish()
+                filters = request.call_args.args[1]
+                self.assertEqual(filters['similar'], expected)
+                self.assertEqual(filters['limit'], '20')
+                self.assertNotIn('nome', filters)
+
+    def test_similarity_without_name_does_not_send_limit(self):
+        self.app.fields['uf'].set('RS')
+        self.app.similarity.set('Sim')
+        with patch('app.search', return_value=payload()) as request:
+            self.app.submit()
+            self.finish()
+        filters = request.call_args.args[1]
+        self.assertNotIn('limit', filters)
+        self.assertNotIn('similar', filters)
+
+    def test_invalid_limit_does_not_call_api(self):
+        self.app.fields['nome'].set('PEDRO')
+        self.app.similarity.set('Sim')
+        for value in ('0', '101', 'abc', '', '1.5'):
+            with self.subTest(value=value), patch('app.search') as request:
+                self.app.limit.set(value)
+                self.app.submit()
+                request.assert_not_called()
+                self.assertIn('entre 1 e 100', self.app.status.get())
+
+    def test_loading_disables_limit_and_pagination_keeps_similarity(self):
+        # Mudar o limite depois da busca não pode alterar a consulta das outras páginas.
+        def delayed(api, filters, page):
+            time.sleep(.1)
+            return payload(page)
+        self.app.fields['nome'].set('PEDRO%')
+        self.app.similarity.set('Sim')
+        self.app.limit.set('30')
+        with patch('app.search', side_effect=delayed) as request:
+            self.app.submit()
+            self.assertEqual(str(self.app.limit_entry['state']), 'disabled')
+            self.finish()
+            self.assertEqual(str(self.app.limit_entry['state']), 'normal')
+            self.app.limit.set('5')
+            self.app.similarity.set('Não')
+            self.app.next_button.invoke()
+            self.finish()
+        self.assertEqual(request.call_args.args[1]['limit'], '30')
+        self.assertEqual(request.call_args.args[1]['similar'], 'PEDRO')
+        self.assertEqual(self.app.page, 2)
+        self.assertEqual(str(self.app.limit_entry['state']), 'disabled')
 
     def test_pagination_keeps_original_filters(self):
         # Editar UF depois da busca não pode mudar a consulta ao clicar em Próxima.
@@ -213,8 +281,13 @@ class InterfaceTests(TestCase):
             self.finish()
         self.assertIn('Nenhum servidor', self.app.status.get())
         self.assertEqual(str(self.app.next_button['state']), 'disabled')
+        self.app.similarity.set('Sim')
+        self.app.limit.set('7')
         self.app.clear_button.invoke()
         self.assertEqual(self.app.fields['uf'].get(), '')
+        self.assertEqual(self.app.similarity.get(), 'Não')
+        self.assertEqual(self.app.limit.get(), '100')
+        self.assertEqual(str(self.app.limit_entry['state']), 'disabled')
         self.assertIn('começar', self.app.status.get())
 
 
