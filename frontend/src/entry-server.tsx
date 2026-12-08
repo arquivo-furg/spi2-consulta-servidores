@@ -3,6 +3,8 @@ import { AppLayout } from './components/AppLayout'
 import { Pagination } from './components/Pagination'
 import { ResultsList, type Servidor } from './components/ResultsList'
 import {
+  LIMITE_MAXIMO,
+  LIMITE_PADRAO,
   SearchForm,
   type SearchFormValues,
 } from './components/SearchForm'
@@ -82,14 +84,16 @@ function isApiResponse(payload: unknown): payload is ApiResponse {
 async function buscarServidores(page: number, values: SearchFormValues, apiBaseUrl: string) {
   const searchParams = new URLSearchParams()
 
-  // Nome com % vira busca por similaridade; sem %, busca exata sem limite.
   if (values.nome) {
-    if (values.nome.includes('%')) {
+    if (values.similaridade === 'sim') {
+      // % vira separador para que PEDRO% também use a busca aproximada (pg_trgm).
+      // Só curingas: envia o original para a API recusar como entrada inválida.
+      const semCuringas = values.nome.replace(/%/g, ' ').trim().replace(/\s+/g, ' ')
+      searchParams.set('similar', semCuringas || values.nome)
+      searchParams.set('limit', values.limite)
+    } else if (values.nome.includes('%')) {
+      // Padrão com curinga (ILIKE na API), com o limite padrão do backend.
       searchParams.set('similar', values.nome)
-
-      if (values.limite) {
-        searchParams.set('limit', values.limite)
-      }
     } else {
       searchParams.set('nome', values.nome)
     }
@@ -159,10 +163,19 @@ async function buscarServidores(page: number, values: SearchFormValues, apiBaseU
   }
 }
 
+function isLimiteValido(limite: string) {
+  return /^[1-9][0-9]*$/.test(limite) && Number(limite) <= LIMITE_MAXIMO
+}
+
 function readFilters(query: URLSearchParams): SearchFormValues {
+  const similaridade = query.get('similaridade') === 'sim' ? 'sim' : 'nao'
+  const limite = query.get('limite')?.trim() || String(LIMITE_PADRAO)
+
   return {
+    similaridade,
+    // Sem similaridade o limite é ignorado; não reexibir valor inválido que travaria o envio sem JS.
+    limite: similaridade === 'nao' && !isLimiteValido(limite) ? String(LIMITE_PADRAO) : limite,
     nome: query.get('nome') ?? '',
-    limite: query.get('limite') ?? '',
     cargo: query.get('cargo') ?? '',
     uf: query.get('uf') ?? '',
     orgao: query.get('orgao') ?? '',
@@ -185,6 +198,8 @@ export async function renderPage(query?: URLSearchParams, apiBaseUrl = 'http://l
     const { nome, cargo, uf, orgao, situacao, competenciaDe, competenciaAte } = filtros
     if (![nome, cargo, uf, orgao, situacao, competenciaDe, competenciaAte].some(value => value.trim())) {
       mensagemErro = 'Informe ao menos um filtro para realizar a busca.'
+    } else if (filtros.similaridade === 'sim' && !isLimiteValido(filtros.limite)) {
+      mensagemErro = `Informe um limite de resultados entre 1 e ${LIMITE_MAXIMO}.`
     } else {
       try {
         const resposta = await buscarServidores(paginaAtual, filtros, apiBaseUrl)
@@ -229,7 +244,11 @@ export async function renderPage(query?: URLSearchParams, apiBaseUrl = 'http://l
         <Pagination
           currentPage={paginaAtual}
           hrefForPage={(page) => {
+            // Mantém nome, similaridade e limite; o limite só importa com similaridade Sim.
             const params = new URLSearchParams(query)
+            if (filtros.similaridade !== 'sim') {
+              params.delete('limite')
+            }
             params.set('page', String(page))
             return `/busca?${params}`
           }}

@@ -33,6 +33,9 @@ const estados = [
   'TO',
 ]
 
+export const LIMITE_PADRAO = 100
+export const LIMITE_MAXIMO = 100
+
 export interface SearchFormValues {
   cargo: string
   competenciaDe: string
@@ -40,9 +43,22 @@ export interface SearchFormValues {
   limite: string
   nome: string
   orgao: string
+  similaridade: 'sim' | 'nao'
   situacao: string
   uf: string
 }
+
+// Melhoria progressiva: sem JavaScript o limite fica sempre habilitado e o
+// servidor só o considera com similaridade Sim. Campo desabilitado não é enviado.
+const limiteScript = `(function () {
+  var similaridade = document.getElementById('similaridade');
+  var limite = document.getElementById('limite');
+  if (!similaridade || !limite) return;
+  function sincronizar() { limite.disabled = similaridade.value !== 'sim'; }
+  similaridade.addEventListener('change', sincronizar);
+  window.addEventListener('pageshow', sincronizar);
+  sincronizar();
+})();`
 
 export function SearchForm({ values }: { values?: SearchFormValues }) {
   return (
@@ -65,21 +81,49 @@ export function SearchForm({ values }: { values?: SearchFormValues }) {
           />
         </label>
         <p className="mt-2 text-sm leading-5 text-muted" id="nome-ajuda">
-          Digite o nome inteiro para busca exata. % vale por zero ou mais caracteres. PEDRO% exige Pedro no início. %ANA%SILVA% aceita texto antes de ANA, entre ANA e SILVA e após SILVA.
+          Sem similaridade, o nome completo faz busca exata. Use % como curinga: PEDRO% busca nomes que começam com Pedro. Em %ANA%SILVA%, o primeiro % aceita texto antes de ANA, o do meio aceita texto entre ANA e SILVA e o último aceita texto depois de SILVA.
         </p>
       </div>
 
-      <label className={labelClassName}>
-        Limite da busca por similaridade
-        <input
-          className={fieldClassName}
-          defaultValue={values?.limite ?? '100'}
-          max="100"
-          min="1"
-          name="limite"
-          type="number"
-        />
-      </label>
+      <div className="min-w-0">
+        <label className={labelClassName}>
+          Usar similaridade
+          <select
+            aria-describedby="similaridade-ajuda"
+            className={`${fieldClassName} cursor-pointer`}
+            defaultValue={values?.similaridade ?? 'nao'}
+            id="similaridade"
+            name="similaridade"
+          >
+            <option value="nao">Não</option>
+            <option value="sim">Sim</option>
+          </select>
+        </label>
+        <p className="mt-2 text-sm leading-5 text-muted" id="similaridade-ajuda">
+          Pode encontrar grafias próximas, como Pedro e Pedra. Quando ativada, o % é tratado como separador (PEDRO% vira PEDRO) e o resultado depende da proximidade com o nome digitado.
+        </p>
+      </div>
+
+      <div className="min-w-0">
+        <label className={labelClassName}>
+          Limite de resultados
+          <input
+            aria-describedby="limite-ajuda"
+            className={`${fieldClassName} disabled:cursor-not-allowed disabled:bg-canvas disabled:text-muted`}
+            defaultValue={values?.limite ?? String(LIMITE_PADRAO)}
+            id="limite"
+            inputMode="numeric"
+            max={LIMITE_MAXIMO}
+            min={1}
+            name="limite"
+            step={1}
+            type="number"
+          />
+        </label>
+        <p className="mt-2 text-sm leading-5 text-muted" id="limite-ajuda">
+          Máximo de nomes retornados pela busca aproximada, somando todas as páginas. De 1 a {LIMITE_MAXIMO}; só vale com similaridade Sim.
+        </p>
+      </div>
 
       <label className={labelClassName}>
         Cargo
@@ -146,6 +190,7 @@ export function SearchForm({ values }: { values?: SearchFormValues }) {
           Buscar
         </button>
       </div>
+      <script dangerouslySetInnerHTML={{ __html: limiteScript }} />
     </form>
   )
 }
