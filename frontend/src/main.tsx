@@ -81,18 +81,25 @@ function isApiResponse(payload: unknown): payload is ApiResponse {
     : candidate.dados === null
 }
 
+// Na busca aproximada, % vira separador: PEDRO% chega à API como PEDRO.
+// Se só houver curingas, o valor original segue para a API recusá-lo.
+function nomeParaSimilaridade(nome: string) {
+  return nome.replace(/%/g, ' ').split(/\s+/).filter(Boolean).join(' ') || nome
+}
+
 async function buscarServidores(page: number, values?: SearchFormValues) {
   const searchParams = new URLSearchParams()
 
   if (values) {
-    // Nome com % vira busca por similaridade; sem %, busca exata.
+    // Similaridade ativada: busca aproximada com o limite escolhido.
+    // Desativada: nome com % é padrão (ILIKE) e sem % é busca exata;
+    // nesses casos o limit não é enviado e a API aplica o próprio padrão.
     if (values.nome) {
-      if (values.nome.includes('%')) {
+      if (values.similaridade) {
+        searchParams.set('similar', nomeParaSimilaridade(values.nome))
+        searchParams.set('limit', values.limite)
+      } else if (values.nome.includes('%')) {
         searchParams.set('similar', values.nome)
-
-        if (values.limite) {
-          searchParams.set('limit', values.limite)
-        }
       } else {
         searchParams.set('nome', values.nome)
       }
