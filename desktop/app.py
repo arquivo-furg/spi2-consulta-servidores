@@ -2,6 +2,7 @@
 
 import argparse
 from decimal import Decimal
+import re
 from queue import Empty, Queue
 from threading import Thread
 import tkinter as tk
@@ -16,6 +17,13 @@ STATES = ('', 'AC', 'AL', 'AP', 'AM', 'BA', 'CE', 'DF', 'ES', 'GO', 'MA', 'MT',
 BLUE, BACKGROUND, INK = '#0C326F', '#F7FAFC', '#464646'
 RESULT_LABELS = ('Nome', 'Cargo', 'UF', 'Órgão', 'Situação na competência',
                  'Competência', 'Valor líquido', 'Tipo de aposentadoria')
+DEFAULT_LIMIT = '100'
+
+
+def similarity_name(name):
+    # Na busca aproximada, % vira separador: PEDRO% chega à API como PEDRO.
+    # Se só houver curingas, o valor original segue para a API recusá-lo.
+    return ' '.join(name.replace('%', ' ').split()) or name
 
 
 def result_values(row):
@@ -38,7 +46,8 @@ class ConsultaApp(tk.Tk):
         self.rowconfigure(3, weight=1)
         self.api_url = tk.StringVar(value=api_url)
         self.fields = {key: tk.StringVar(value='') for key in SEARCH_FILTERS if key != 'similar'}
-        self.limit = tk.StringVar(value='100')
+        self.similarity = tk.StringVar(value='Não')
+        self.limit = tk.StringVar(value=DEFAULT_LIMIT)
         self.status = tk.StringVar(value='Preencha um ou mais filtros para começar.')
         self.page_label = tk.StringVar(value='Nenhuma consulta realizada')
         self.loading = False
@@ -93,20 +102,41 @@ class ConsultaApp(tk.Tk):
         name_help = ttk.Label(
             form,
             text=(
-                'Digite o nome inteiro para busca exata. % vale por zero ou mais caracteres. '
-                'PEDRO% exige Pedro no início. %ANA%SILVA% aceita texto antes de ANA, '
-                'entre ANA e SILVA e após SILVA.'
+                'Com Usar similaridade em Não, digite o nome completo para busca exata. '
+                'Use % como curinga: PEDRO% busca nomes que começam com Pedro. '
+                '%ANA%SILVA% aceita texto antes de ANA, entre ANA e SILVA e depois de SILVA.'
             ),
             wraplength=540,
         )
         name_help.grid(row=2, column=0, columnspan=2, sticky='w', padx=(0, 8), pady=(0, 3))
-        self._field(form, 'Limite da similaridade (1 a 100)', self.limit, 2, 0)
-        self._field(form, 'Cargo', self.fields['cargo'], 2, 1)
-        self._field(form, 'UF (vazio: todas)', self.fields['uf'], 2, 2, STATES)
-        self._field(form, 'Órgão', self.fields['orgao'], 3, 0)
-        self._field(form, 'Situação (vazio: todas)', self.fields['situacao'], 3, 1, ('', 'Ativo', 'Aposentado'))
-        self._field(form, 'Competência inicial (AAAA-MM)', self.fields['competencia_de'], 4, 0)
-        self._field(form, 'Competência final (AAAA-MM)', self.fields['competencia_ate'], 4, 1)
+        # Similaridade e limite dividem a largura do Nome, numa linha própria abaixo dele.
+        similarity = ttk.Frame(form)
+        similarity.grid(row=3, column=0, columnspan=2, sticky='ew', padx=(0, 8))
+        for column in (0, 1):
+            similarity.columnconfigure(column, weight=1, uniform='similarity')
+        ttk.Label(similarity, text='Usar similaridade').grid(row=0, column=0, sticky='w', padx=(0, 8), pady=(3, 2))
+        similarity_box = ttk.Combobox(similarity, textvariable=self.similarity, values=('Não', 'Sim'), state='readonly')
+        similarity_box.grid(row=1, column=0, sticky='ew', padx=(0, 8))
+        self.inputs.append((similarity_box, 'readonly'))
+        ttk.Label(similarity, wraplength=260, text=(
+            'Pode encontrar grafias próximas, como Pedro e Pedra. Quando ativada, o % é tratado '
+            'como separador e o resultado depende da proximidade entre os nomes.'
+        )).grid(row=2, column=0, sticky='nw', padx=(0, 8), pady=(2, 3))
+        ttk.Label(similarity, text='Limite de resultados (1 a 100)').grid(row=0, column=1, sticky='w', padx=(8, 0), pady=(3, 2))
+        # O limite não entra em self.inputs: o estado dele depende da escolha de similaridade.
+        self.limit_entry = ttk.Spinbox(similarity, textvariable=self.limit, from_=1, to=100, increment=1)
+        self.limit_entry.grid(row=1, column=1, sticky='ew', padx=(8, 0))
+        ttk.Label(similarity, wraplength=260, text=(
+            'Máximo de nomes retornados pela busca aproximada, somando todas as páginas.'
+        )).grid(row=2, column=1, sticky='nw', padx=(8, 0), pady=(2, 3))
+        self.similarity.trace_add('write', lambda *args: self._sync_limit())
+        self._sync_limit()
+        self._field(form, 'Cargo', self.fields['cargo'], 2, 0)
+        self._field(form, 'UF (vazio: todas)', self.fields['uf'], 2, 1, STATES)
+        self._field(form, 'Órgão', self.fields['orgao'], 2, 2)
+        self._field(form, 'Situação (vazio: todas)', self.fields['situacao'], 3, 0, ('', 'Ativo', 'Aposentado'))
+        self._field(form, 'Competência inicial (AAAA-MM)', self.fields['competencia_de'], 3, 1)
+        self._field(form, 'Competência final (AAAA-MM)', self.fields['competencia_ate'], 3, 2)
         actions = ttk.Frame(form)
         actions.grid(row=10, column=0, columnspan=3, sticky='e', pady=(5, 0))
         self.clear_button = ttk.Button(actions, text='Limpar filtros', command=self.clear)
@@ -169,10 +199,20 @@ class ConsultaApp(tk.Tk):
             return
         filters = {key: value.get().strip() for key, value in self.fields.items()}
         filters['situacao'] = filters['situacao'].lower()
-        # % no nome indica similaridade; sem ele a busca é exata e o limite não é enviado.
-        if '%' in filters['nome']:
+        # Similaridade ativada: busca aproximada com o limite escolhido.
+        # Desativada: nome com % é padrão (ILIKE) e sem % é busca exata; o limit
+        # não é enviado e a API aplica o próprio padrão.
+        if filters['nome'] and self.similarity.get() == 'Sim':
+            limit = self.limit.get().strip()
+            if not re.fullmatch(r'[0-9]{1,3}', limit) or not 1 <= int(limit) <= 100:
+                self._empty()
+                self.status.set('Informe um limite de resultados entre 1 e 100.')
+                self.limit_entry.focus_set()
+                return
+            filters['similar'] = similarity_name(filters.pop('nome'))
+            filters['limit'] = str(int(limit))
+        elif '%' in filters['nome']:
             filters['similar'] = filters.pop('nome')
-            filters['limit'] = self.limit.get().strip() or '100'
         if not any(filters.get(key) for key in SEARCH_FILTERS):
             self._empty()
             self.status.set('Preencha pelo menos um filtro para buscar.')
@@ -230,10 +270,16 @@ class ConsultaApp(tk.Tk):
         self.loading = busy
         for widget, normal_state in self.inputs:
             widget.configure(state='disabled' if busy else normal_state)
+        self._sync_limit()
         self.search_button.configure(state='disabled' if busy else 'normal')
         self.clear_button.configure(state='disabled' if busy else 'normal')
         self.previous_button.configure(state='normal' if not busy and self.page > 1 else 'disabled')
         self.next_button.configure(state='normal' if not busy and self.page < self.pages else 'disabled')
+
+    def _sync_limit(self):
+        # O limite só vale para a busca aproximada e fica bloqueado durante a consulta.
+        enabled = not self.loading and self.similarity.get() == 'Sim'
+        self.limit_entry.configure(state='normal' if enabled else 'disabled')
 
     def _empty(self):
         self.table.delete(*self.table.get_children())
@@ -248,7 +294,8 @@ class ConsultaApp(tk.Tk):
             return
         for value in self.fields.values():
             value.set('')
-        self.limit.set('100')
+        self.similarity.set('Não')
+        self.limit.set(DEFAULT_LIMIT)
         self._empty()
         self.status.set('Preencha um ou mais filtros para começar.')
         self.name_entry.focus_set()
