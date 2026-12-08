@@ -131,7 +131,6 @@ class InterfaceTests(TestCase):
     def test_filter_mapping_and_null_uf(self):
         self.app.fields['nome'].set('%ANA%SILVA%')
         self.app.fields['cargo'].set('ANALISTA')
-        self.app.mode.set('Similaridade')
         self.app.limit.set('7')
         with patch('app.search', return_value=payload()) as request:
             self.app.search_button.invoke()
@@ -149,9 +148,14 @@ class InterfaceTests(TestCase):
         retiree = {**ROW, 'situacao': 'aposentado', 'competencia': '2025-09',
                    'valor_liquido': '1234.56', 'tipo_aposentadoria': 'VOLUNTARIA'}
         self.app.fields['nome'].set(ROW['nome'])
-        with patch('app.search', return_value={**payload(total=1), 'dados': [retiree]}):
+        self.app.limit.set('7')
+        with patch('app.search', return_value={**payload(total=1), 'dados': [retiree]}) as request:
             self.app.submit()
             self.finish()
+        # Sem % a busca é exata: envia nome e não envia similar nem limit.
+        self.assertEqual(request.call_args.args[1]['nome'], ROW['nome'])
+        self.assertNotIn('similar', request.call_args.args[1])
+        self.assertNotIn('limit', request.call_args.args[1])
         self.app.table.selection_set(self.app.table.get_children()[0])
         self.app.update()
         details = self.app.details.get('1.0', 'end')

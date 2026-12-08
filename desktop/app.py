@@ -38,7 +38,6 @@ class ConsultaApp(tk.Tk):
         self.rowconfigure(3, weight=1)
         self.api_url = tk.StringVar(value=api_url)
         self.fields = {key: tk.StringVar(value='') for key in SEARCH_FILTERS if key != 'similar'}
-        self.mode = tk.StringVar(value='Exata')
         self.limit = tk.StringVar(value='100')
         self.status = tk.StringVar(value='Preencha um ou mais filtros para começar.')
         self.page_label = tk.StringVar(value='Nenhuma consulta realizada')
@@ -90,19 +89,26 @@ class ConsultaApp(tk.Tk):
         form.grid(row=2, column=0, sticky='ew')
         for column in (0, 1, 2):
             form.columnconfigure(column, weight=1, uniform='filters')
-        self.name_entry = self._field(form, 'Nome', self.fields['nome'], 0, 0)
-        self._field(form, 'Tipo de busca por nome', self.mode, 0, 1, ('Exata', 'Similaridade'))
-        self._field(form, 'Limite da similaridade (1 a 100)', self.limit, 0, 2)
-        self._field(form, 'Cargo', self.fields['cargo'], 1, 0)
-        self._field(form, 'UF (vazio: todas)', self.fields['uf'], 1, 1, STATES)
-        self._field(form, 'Órgão', self.fields['orgao'], 1, 2)
-        self._field(form, 'Situação (vazio: todas)', self.fields['situacao'], 2, 0, ('', 'Ativo', 'Aposentado'))
-        self._field(form, 'Competência inicial (AAAA-MM)', self.fields['competencia_de'], 2, 1)
-        self._field(form, 'Competência final (AAAA-MM)', self.fields['competencia_ate'], 2, 2)
-        ttk.Label(form, text='Na similaridade, % separa trechos do nome: %NOME%SOBRENOME%.').grid(
-            row=6, column=0, columnspan=3, sticky='w', pady=(7, 3))
+        self.name_entry = self._field(form, 'Nome', self.fields['nome'], 0, 0, span=2)
+        name_help = ttk.Label(
+            form,
+            text=(
+                'Digite o nome inteiro para busca exata. % vale por zero ou mais caracteres. '
+                'PEDRO% exige Pedro no início. %ANA%SILVA% aceita texto antes de ANA, '
+                'entre ANA e SILVA e após SILVA.'
+            ),
+            wraplength=540,
+        )
+        name_help.grid(row=2, column=0, columnspan=2, sticky='w', padx=(0, 8), pady=(0, 3))
+        self._field(form, 'Limite da similaridade (1 a 100)', self.limit, 2, 0)
+        self._field(form, 'Cargo', self.fields['cargo'], 2, 1)
+        self._field(form, 'UF (vazio: todas)', self.fields['uf'], 2, 2, STATES)
+        self._field(form, 'Órgão', self.fields['orgao'], 3, 0)
+        self._field(form, 'Situação (vazio: todas)', self.fields['situacao'], 3, 1, ('', 'Ativo', 'Aposentado'))
+        self._field(form, 'Competência inicial (AAAA-MM)', self.fields['competencia_de'], 4, 0)
+        self._field(form, 'Competência final (AAAA-MM)', self.fields['competencia_ate'], 4, 1)
         actions = ttk.Frame(form)
-        actions.grid(row=7, column=0, columnspan=3, sticky='e', pady=(5, 0))
+        actions.grid(row=10, column=0, columnspan=3, sticky='e', pady=(5, 0))
         self.clear_button = ttk.Button(actions, text='Limpar filtros', command=self.clear)
         self.clear_button.pack(side='left', padx=(0, 8))
         self.search_button = ttk.Button(actions, text='Buscar servidores', style='Search.TButton', command=self.submit)
@@ -143,12 +149,13 @@ class ConsultaApp(tk.Tk):
         self.details.grid(row=1, column=0, columnspan=3, sticky='ew', pady=(8, 0))
         self._details('Selecione um resultado para ler os campos completos. O texto pode ser copiado.')
 
-    def _field(self, parent, label, variable, row, column, values=None):
-        padx = (0 if column == 0 else 8, 0 if column == 2 else 8)
-        ttk.Label(parent, text=label).grid(row=row * 2, column=column, sticky='w', padx=padx, pady=(3, 2))
+    def _field(self, parent, label, variable, row, column, values=None, span=1):
+        padx = (0 if column == 0 else 8, 0 if column + span == 3 else 8)
+        ttk.Label(parent, text=label).grid(row=row * 2, column=column, columnspan=span, sticky='w',
+                                           padx=padx, pady=(3, 2))
         widget = (ttk.Combobox(parent, textvariable=variable, values=values, state='readonly')
                   if values is not None else ttk.Entry(parent, textvariable=variable))
-        widget.grid(row=row * 2 + 1, column=column, sticky='ew', padx=padx, pady=(0, 3))
+        widget.grid(row=row * 2 + 1, column=column, columnspan=span, sticky='ew', padx=padx, pady=(0, 3))
         self.inputs.append((widget, 'readonly' if values is not None else 'normal'))
         return widget
 
@@ -162,7 +169,8 @@ class ConsultaApp(tk.Tk):
             return
         filters = {key: value.get().strip() for key, value in self.fields.items()}
         filters['situacao'] = filters['situacao'].lower()
-        if self.mode.get() == 'Similaridade' and filters['nome']:
+        # % no nome indica similaridade; sem ele a busca é exata e o limite não é enviado.
+        if '%' in filters['nome']:
             filters['similar'] = filters.pop('nome')
             filters['limit'] = self.limit.get().strip() or '100'
         if not any(filters.get(key) for key in SEARCH_FILTERS):
@@ -240,7 +248,6 @@ class ConsultaApp(tk.Tk):
             return
         for value in self.fields.values():
             value.set('')
-        self.mode.set('Exata')
         self.limit.set('100')
         self._empty()
         self.status.set('Preencha um ou mais filtros para começar.')

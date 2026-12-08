@@ -82,9 +82,9 @@ function isApiResponse(payload: unknown): payload is ApiResponse {
 async function buscarServidores(page: number, values: SearchFormValues, apiBaseUrl: string) {
   const searchParams = new URLSearchParams()
 
-  // O mesmo campo de nome vira nome ou similar, conforme a opção do formulário.
+  // Nome com % vira busca por similaridade; sem %, busca exata sem limite.
   if (values.nome) {
-    if (values.modoNome === 'similar') {
+    if (values.nome.includes('%')) {
       searchParams.set('similar', values.nome)
 
       if (values.limite) {
@@ -162,7 +162,6 @@ async function buscarServidores(page: number, values: SearchFormValues, apiBaseU
 function readFilters(query: URLSearchParams): SearchFormValues {
   return {
     nome: query.get('nome') ?? '',
-    modoNome: query.get('modoNome') === 'similar' ? 'similar' : 'exata',
     limite: query.get('limite') ?? '',
     cargo: query.get('cargo') ?? '',
     uf: query.get('uf') ?? '',
